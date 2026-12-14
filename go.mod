@@ -2,7 +2,7 @@ module github.com/cds-snc/secret
 
 go 1.26
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/aws/aws-lambda-go v1.55.1
