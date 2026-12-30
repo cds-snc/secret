@@ -56,16 +56,24 @@ func CreateAppWithConfig(encryptionBackend encryption.EncryptionBackend, storage
 
 	locales := loadLocales()
 
-	engine.AddFunc("t", func(toTranslate string, lang string) string {
+	translate := func(toTranslate string, lang string) string {
 		if locales[lang][toTranslate] != "" {
 			return locales[lang][toTranslate]
 		}
 		return toTranslate
-	})
+	}
+
+	engine.AddFunc("t", translate)
 
 	app := fiber.New(fiber.Config{
 		Views: engine,
 	})
+
+	// apiError answers the JSON endpoints, which have no language in their URL,
+	// in the language the browser prefers (English when it states no match).
+	apiError := func(c *fiber.Ctx, status int, message string) error {
+		return c.Status(status).SendString(translate(message, c.AcceptsLanguages("en", "fr")))
+	}
 
 	renderIndex := func(c *fiber.Ctx) error {
 		return c.Render("index", fiber.Map{
@@ -114,7 +122,14 @@ Preferred-Languages: en, fr`
 		id, err := uuid.Parse(c.Params("id"))
 		if err != nil {
 			log.Warn(err)
-			return c.Status(fiber.StatusBadRequest).SendString("Invalid UUID")
+			lang := c.Params("language")
+			if _, supported := locales[lang]; !supported {
+				lang = "en"
+			}
+			return c.Status(fiber.StatusBadRequest).Render("error", fiber.Map{
+				"Lang":      lang,
+				"OtherLang": getOtherLanguage(lang),
+			}, "base")
 		}
 
 		return c.Render("view", fiber.Map{
@@ -132,7 +147,7 @@ Preferred-Languages: en, fr`
 		id, err := uuid.Parse(c.Params("id"))
 		if err != nil {
 			log.Warn(err)
-			return c.Status(fiber.StatusBadRequest).SendString("Invalid UUID")
+			return apiError(c, fiber.StatusBadRequest, "Invalid UUID")
 		}
 
 		// Atomically reserve the secret so concurrent requests cannot both decrypt it.
@@ -140,9 +155,9 @@ Preferred-Languages: en, fr`
 		if err != nil {
 			log.Warn(err)
 			if errors.Is(err, storage.ErrSecretNotFound) || errors.Is(err, storage.ErrSecretUnavailable) {
-				return c.Status(fiber.StatusNotFound).SendString("Secret not found")
+				return apiError(c, fiber.StatusNotFound, "Secret not found")
 			}
-			return c.Status(fiber.StatusInternalServerError).SendString("Internal server error")
+			return apiError(c, fiber.StatusInternalServerError, "Internal server error")
 		}
 
 		claimActive := true
@@ -158,14 +173,14 @@ Preferred-Languages: en, fr`
 		decryptedData, err := encryptionBackend.Decrypt(claimedSecret.Data, claimedSecret.Key)
 		if err != nil {
 			log.Error(err)
-			return c.Status(fiber.StatusInternalServerError).SendString("Internal server error")
+			return apiError(c, fiber.StatusInternalServerError, "Internal server error")
 		}
 
 		// Consume only the claim owned by this request before revealing the secret.
 		err = storageBackend.Consume(id, claimedSecret.Token)
 		if err != nil {
 			log.Error(err)
-			return c.Status(fiber.StatusInternalServerError).SendString("Internal server error")
+			return apiError(c, fiber.StatusInternalServerError, "Internal server error")
 		}
 		claimActive = false
 
@@ -186,14 +201,14 @@ Preferred-Languages: en, fr`
 		id, err := uuid.Parse(c.Params("id"))
 		if err != nil {
 			log.Warn(err)
-			return c.Status(fiber.StatusBadRequest).SendString("Invalid UUID")
+			return apiError(c, fiber.StatusBadRequest, "Invalid UUID")
 		}
 
 		//Delete the data from the storage backend
 		err = storageBackend.Delete(id)
 		if err != nil {
 			log.Error(err)
-			return c.Status(fiber.StatusInternalServerError).SendString("Internal server error")
+			return apiError(c, fiber.StatusInternalServerError, "Internal server error")
 		}
 
 		return c.JSON(fiber.Map{
@@ -215,7 +230,7 @@ Preferred-Languages: en, fr`
 		err := c.BodyParser(&body)
 		if err != nil {
 			log.Error(err)
-			return c.Status(fiber.StatusBadRequest).SendString("Invalid JSON")
+			return apiError(c, fiber.StatusBadRequest, "Invalid JSON")
 		}
 
 		// Encrypt and save the data
@@ -226,9 +241,9 @@ Preferred-Languages: en, fr`
 			if errors.Is(err, errInvalidTTL) ||
 				errors.Is(err, errSecretTooLong) ||
 				errors.Is(err, errInvalidClientEncryptionEnvelope) {
-				return c.Status(fiber.StatusBadRequest).SendString(err.Error())
+				return apiError(c, fiber.StatusBadRequest, err.Error())
 			}
-			return c.Status(fiber.StatusInternalServerError).SendString("Internal server error")
+			return apiError(c, fiber.StatusInternalServerError, "Internal server error")
 		}
 
 		// Return a JSON response with the UUID

@@ -353,6 +353,104 @@ func TestCreateAppGetViewWithIvalidUUID(t *testing.T) {
 	}
 }
 
+func TestCreateAppGetViewWithInvalidUUIDRendersTranslatedPage(t *testing.T) {
+	t.Parallel()
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+
+	tests := []struct {
+		path      string
+		lang      string
+		want      string
+		notWanted string
+	}{
+		{"/fr/view/abc", "fr", "Le lien est incomplet ou endommagé", "Invalid UUID"},
+		{"/en/view/abc", "en", "This secret link is not valid", "Invalid UUID"},
+		// An unsupported language falls back to English rather than rendering untranslated text.
+		{"/de/view/abc", "en", "This secret link is not valid", "Invalid UUID"},
+	}
+
+	for _, tc := range tests {
+		resp, err := app.Test(httptest.NewRequest("GET", tc.path, nil))
+		if err != nil {
+			t.Fatalf("GET %s returned an error: %v", tc.path, err)
+		}
+		if resp.StatusCode != fiber.StatusBadRequest {
+			t.Errorf("GET %s = %v, want %v", tc.path, resp.StatusCode, fiber.StatusBadRequest)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		page := string(body)
+		if !strings.Contains(page, `<html lang="`+tc.lang+`"`) {
+			t.Errorf("GET %s did not render lang=%q", tc.path, tc.lang)
+		}
+		if !strings.Contains(page, tc.want) {
+			t.Errorf("GET %s did not contain %q", tc.path, tc.want)
+		}
+		if strings.Contains(page, tc.notWanted) {
+			t.Errorf("GET %s contained untranslated %q", tc.path, tc.notWanted)
+		}
+	}
+}
+
+func TestCreateAppHeadingFollowsLanguage(t *testing.T) {
+	t.Parallel()
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+
+	for path, want := range map[string]string{
+		"/":   "<h1 class=\"mb-500 mt-400\">Encrypted Message</h1>",
+		"/en": "<h1 class=\"mb-500 mt-400\">Encrypted Message</h1>",
+		"/fr": "<h1 class=\"mb-500 mt-400\">Message chiffré</h1>",
+	} {
+		resp, err := app.Test(httptest.NewRequest("GET", path, nil))
+		if err != nil {
+			t.Fatalf("GET %s returned an error: %v", path, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		page := string(body)
+		if !strings.Contains(page, want) {
+			t.Errorf("GET %s did not contain heading %q", path, want)
+		}
+		if strings.Contains(page, "Crypté") {
+			t.Errorf("GET %s still contains the bilingual heading", path)
+		}
+	}
+}
+
+func TestCreateAppAPIErrorsFollowAcceptLanguage(t *testing.T) {
+	t.Parallel()
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+
+	tests := []struct {
+		acceptLanguage string
+		want           string
+	}{
+		{"", "Invalid UUID"},
+		{"en-CA,en;q=0.9", "Invalid UUID"},
+		{"fr-CA,fr;q=0.9", "UUID non valide"},
+		{"de", "Invalid UUID"},
+	}
+
+	for _, tc := range tests {
+		req := httptest.NewRequest("DELETE", "/delete/invalid-uuid", nil)
+		if tc.acceptLanguage != "" {
+			req.Header.Set("Accept-Language", tc.acceptLanguage)
+		}
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("DELETE with Accept-Language %q returned an error: %v", tc.acceptLanguage, err)
+		}
+		if resp.StatusCode != fiber.StatusBadRequest {
+			t.Errorf("Accept-Language %q status = %v, want %v", tc.acceptLanguage, resp.StatusCode, fiber.StatusBadRequest)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		if string(body) != tc.want {
+			t.Errorf("Accept-Language %q body = %q, want %q", tc.acceptLanguage, body, tc.want)
+		}
+	}
+}
+
 func TestCreateAppGetViewWithValidUUID(t *testing.T) {
 	t.Parallel()
 

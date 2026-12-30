@@ -35,5 +35,15 @@
     "The password is incorrect, or the encrypted message is damaged.": "",
     "Unable to create the secret link. Please try again.": "",
     "Unable to encrypt the secret. Please try again.": "",
-    "The secret is too long after encryption. Please shorten it.": ""
+    "The secret is too long after encryption. Please shorten it.": "",
+    "Encrypted Message": "",
+    "Invalid UUID": "",
+    "Secret not found": "",
+    "Internal server error": "",
+    "Invalid JSON": "",
+    "invalid TTL": "",
+    "secret too long": "",
+    "invalid client encryption envelope": "",
+    "This secret link is not valid": "",
+    "The link is incomplete or damaged. Check that you copied the whole link, or ask the sender for a new one.": ""
 }
