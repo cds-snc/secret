@@ -1207,7 +1207,7 @@ func TestCreateAppNotFoundPageFollowsLanguage(t *testing.T) {
 	}
 }
 
-func TestCreateAppNotFoundLanguageSwitchEscapesPathAndDropsQuery(t *testing.T) {
+func TestCreateAppNotFoundLanguageSwitchEscapesPathAndKeepsQuery(t *testing.T) {
 	t.Parallel()
 
 	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
@@ -1218,8 +1218,12 @@ func TestCreateAppNotFoundLanguageSwitchEscapesPathAndDropsQuery(t *testing.T) {
 	}{
 		{"/en/%22%3E%3Cscript%3Ealert(1)%3C/script%3E", `lang-href="/fr/%22%3E%3Cscript%3Ealert%281%29%3C/script%3E"`},
 		{"/en/a%20b%3Fc", `lang-href="/fr/a%20b%3Fc"`},
-		{"/en/nope?token=secret&x=1", `lang-href="/fr/nope"`},
-		{"/nope?token=secret", `lang-href="/fr/nope"`},
+		{"/en/nope?page=2&x=1", `lang-href="/fr/nope?page=2&amp;x=1"`},
+		{"/nope?q=a%20b&q=c+d&flag", `lang-href="/fr/nope?q=a&#43;b&amp;q=c&#43;d&amp;flag"`},
+		{"/en/nope?a=%22%3E%3Cscript%3Ealert(1)%3C/script%3E", `lang-href="/fr/nope?a=%22%3E%3Cscript%3Ealert%281%29%3C%2Fscript%3E"`},
+		{"/en/nope?a=%0d%0aSet-Cookie:x", `lang-href="/fr/nope?a=%0D%0ASet-Cookie%3Ax"`},
+		{"/en/nope?a=%zz", `lang-href="/fr/nope"`},
+		{"/en/nope?a=" + strings.Repeat("b", maxSwitchQueryLength), `lang-href="/fr/nope"`},
 		{"/en/a%2Fb/c", `lang-href="/fr/a%2Fb/c"`},
 		{"//evil.example/x", `lang-href="/fr//evil.example/x"`},
 	}
@@ -1238,8 +1242,36 @@ func TestCreateAppNotFoundLanguageSwitchEscapesPathAndDropsQuery(t *testing.T) {
 			start := strings.Index(page, "lang-href=")
 			t.Errorf("GET %s: want %s, got %s", tc.target, tc.want, page[start:start+min(80, len(page)-start)])
 		}
-		if strings.Contains(page, "<script>alert") || strings.Contains(page, "token=secret") {
-			t.Errorf("GET %s leaked unescaped input or the query into the page", tc.target)
+		if strings.Contains(page, "<script>alert") || strings.Contains(page, "\r\n") && strings.Contains(page, "Set-Cookie") {
+			t.Errorf("GET %s leaked unescaped input into the page", tc.target)
+		}
+		if got := resp.Header.Get("Cache-Control"); !strings.Contains(got, "no-store") {
+			t.Errorf("GET %s Cache-Control = %q, want no-store", tc.target, got)
+		}
+		if resp.Header.Get("Set-Cookie") != "" {
+			t.Errorf("GET %s set a cookie from the query", tc.target)
+		}
+	}
+}
+
+func TestReescapeQuery(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct{ in, want string }{
+		{"", ""},
+		{"a=1", "?a=1"},
+		{"b=2&a=1", "?b=2&a=1"},
+		{"a=1&a=2", "?a=1&a=2"},
+		{"flag", "?flag"},
+		{"a=b%20c", "?a=b+c"},
+		{"a=%26b%3Dc", "?a=%26b%3Dc"},
+		{"a=%zz", ""},
+		{"%zz=1", ""},
+		{strings.Repeat("a", maxSwitchQueryLength+1), ""},
+	}
+	for _, tc := range tests {
+		if got := reescapeQuery([]byte(tc.in)); got != tc.want {
+			t.Errorf("reescapeQuery(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }
