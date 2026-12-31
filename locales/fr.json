@@ -45,5 +45,8 @@
     "secret too long": "Le secret est trop long",
     "invalid client encryption envelope": "Enveloppe de chiffrement du client non valide",
     "This secret link is not valid": "Ce lien secret n'est pas valide",
-    "The link is incomplete or damaged. Check that you copied the whole link, or ask the sender for a new one.": "Le lien est incomplet ou endommagé. Vérifiez que vous avez copié le lien en entier ou demandez-en un nouveau à l'expéditeur."
+    "The link is incomplete or damaged. Check that you copied the whole link, or ask the sender for a new one.": "Le lien est incomplet ou endommagé. Vérifiez que vous avez copié le lien en entier ou demandez-en un nouveau à l'expéditeur.",
+    "Page not found": "Page introuvable",
+    "This page does not exist. Check the address, or go to the home page to create a secret link.": "Cette page n'existe pas. Vérifiez l'adresse ou allez à la page d'accueil pour créer un lien secret.",
+    "Go to the home page": "Aller à la page d'accueil"
 }

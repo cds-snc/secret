@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -75,18 +76,19 @@ func CreateAppWithConfig(encryptionBackend encryption.EncryptionBackend, storage
 		return c.Status(status).SendString(translate(message, c.AcceptsLanguages("en", "fr")))
 	}
 
-	renderIndex := func(c *fiber.Ctx) error {
+	renderIndex := func(c *fiber.Ctx, lang string) error {
 		return c.Render("index", fiber.Map{
-			"Lang":                      "en",
-			"OtherLang":                 getOtherLanguage("en"),
+			"Lang":                      lang,
+			"OtherLang":                 getOtherLanguage(lang),
+			"LangSuffix":                "",
 			"RequireAdditionalPassword": config.RequireAdditionalPassword,
 		}, "base")
 	}
 
-	app.Get("/", renderIndex)
-
-	// Served when CloudFront resolves its default root object for "/"
-	app.Get("/index.html", renderIndex)
+	// "/" and "/index.html" (served when CloudFront resolves its default root
+	// object for "/") are the English home page.
+	app.Get("/", func(c *fiber.Ctx) error { return renderIndex(c, "en") })
+	app.Get("/index.html", func(c *fiber.Ctx) error { return renderIndex(c, "en") })
 
 	app.Get("/version", func(c *fiber.Ctx) error {
 		version := os.Getenv("GIT_SHA")
@@ -110,31 +112,38 @@ Preferred-Languages: en, fr`
 	})
 
 	app.Get("/:language", func(c *fiber.Ctx) error {
-		return c.Render("index", fiber.Map{
-			"Lang":                      c.Params("language"),
-			"OtherLang":                 getOtherLanguage(c.Params("language")),
-			"RequireAdditionalPassword": config.RequireAdditionalPassword,
-		}, "base")
+		lang := c.Params("language")
+		if !isSupportedLanguage(lang) {
+			return c.Next()
+		}
+		return renderIndex(c, lang)
 	})
 
 	app.Get("/:language/view/:id", func(c *fiber.Ctx) error {
+		lang := c.Params("language")
+
 		//Convert the id to a UUID
 		id, err := uuid.Parse(c.Params("id"))
 		if err != nil {
 			log.Warn(err)
-			lang := c.Params("language")
-			if _, supported := locales[lang]; !supported {
+			if !isSupportedLanguage(lang) {
 				lang = "en"
 			}
 			return c.Status(fiber.StatusBadRequest).Render("error", fiber.Map{
-				"Lang":      lang,
-				"OtherLang": getOtherLanguage(lang),
+				"Lang":       lang,
+				"OtherLang":  getOtherLanguage(lang),
+				"LangSuffix": invalidViewSuffix(c.Params("id")),
 			}, "base")
 		}
 
+		if !isSupportedLanguage(lang) {
+			return c.Next()
+		}
+
 		return c.Render("view", fiber.Map{
-			"Lang":                      c.Params("language"),
-			"OtherLang":                 getOtherLanguage(c.Params("language")),
+			"Lang":                      lang,
+			"OtherLang":                 getOtherLanguage(lang),
+			"LangSuffix":                "/view/" + id.String(),
 			"ViewId":                    id,
 			"RequireAdditionalPassword": config.RequireAdditionalPassword,
 		}, "base")
@@ -252,6 +261,23 @@ Preferred-Languages: en, fr`
 		})
 	})
 
+	// Anything no route handled: a page in the shared layout, in the language of
+	// the URL (or the browser's preference), with a way to switch language.
+	app.Use(func(c *fiber.Ctx) error {
+		lang := firstPathSegment(c.Path())
+		if !isSupportedLanguage(lang) {
+			lang = c.AcceptsLanguages("en", "fr")
+			if !isSupportedLanguage(lang) {
+				lang = "en"
+			}
+		}
+		return c.Status(fiber.StatusNotFound).Render("notfound", fiber.Map{
+			"Lang":       lang,
+			"OtherLang":  getOtherLanguage(lang),
+			"LangSuffix": "",
+		}, "base")
+	})
+
 	return app
 }
 
@@ -335,6 +361,26 @@ func isClientEncryptionEnvelope(body string) bool {
 	}
 	ciphertext, err := base64.RawURLEncoding.DecodeString(envelope.Data)
 	return err == nil && len(ciphertext) >= 16
+}
+
+// invalidViewSuffix keeps a malformed id in the language switch so the other
+// language shows the same error. Fiber hands back the raw path segment, so it
+// is decoded and re-encoded to make a well-formed path segment.
+func invalidViewSuffix(rawID string) string {
+	id, err := url.PathUnescape(rawID)
+	if err != nil {
+		return ""
+	}
+	return "/view/" + url.PathEscape(id)
+}
+
+func isSupportedLanguage(language string) bool {
+	return language == "en" || language == "fr"
+}
+
+func firstPathSegment(path string) string {
+	segment, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+	return segment
 }
 
 func getOtherLanguage(language string) string {
