@@ -1028,6 +1028,57 @@ func TestLoadLocales(t *testing.T) {
 	}
 }
 
+func TestFrenchLocaleTranslations(t *testing.T) {
+	t.Parallel()
+
+	translations := loadLocales()["fr"]
+	want := map[string]string{
+		"Keep sensitive info out of your email and chat logs.": "Ne stockez aucune information confidentielle dans vos courriels ou fils de discussion.",
+		"Share this link:": "Partager ce lien :",
+		"Burn this secret": "Supprimer ce secret",
+		"Click \"View Secret\" to continue": "Cliquez sur « Consulter le secret » pour continuer",
+		"Careful: We will only show it once.": "Attention : Le secret ne sera affiché qu’une seule fois.",
+		"Decrypt message with password": "Déchiffrer le message avec un mot de passe",
+	}
+
+	for key, expected := range want {
+		t.Run(key, func(t *testing.T) {
+			if got := translations[key]; got != expected {
+				t.Errorf("French translation for %q = %q, want %q", key, got, expected)
+			}
+		})
+	}
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+	pages := map[string][]string{
+		"/fr": {
+			"Ne stockez aucune information confidentielle dans vos courriels ou fils de discussion.",
+			"Partager ce lien :",
+			"Supprimer ce secret",
+		},
+		"/fr/view/0b6f2a48-5c8e-4d7e-9a53-7c1f1d1d2f10": {
+			"Cliquez sur « Consulter le secret » pour continuer",
+			"Attention : Le secret ne sera affiché qu’une seule fois.",
+			"Déchiffrer le message avec un mot de passe",
+		},
+	}
+	for path, expectedTexts := range pages {
+		resp, err := app.Test(httptest.NewRequest("GET", path, nil))
+		if err != nil {
+			t.Fatalf("GET %s returned an error: %v", path, err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("reading GET %s response: %v", path, err)
+		}
+		for _, expected := range expectedTexts {
+			if !strings.Contains(string(body), expected) {
+				t.Errorf("GET %s did not contain French text %q", path, expected)
+			}
+		}
+	}
+}
+
 func TestCreateAppLanguageSwitchKeepsThePage(t *testing.T) {
 	t.Parallel()
 
