@@ -1143,6 +1143,8 @@ func TestCreateAppUnsupportedLanguageIsNotFound(t *testing.T) {
 	id := "0b6f2a48-5c8e-4d7e-9a53-7c1f1d1d2f10"
 
 	for _, path := range []string{"/xx", "/EN", "/xx/view/" + id} {
+		// The address is kept after the other language, so the person can check it there.
+		wantLink := `lang-href="/fr` + path + `"`
 		resp, err := app.Test(httptest.NewRequest("GET", path, nil))
 		if err != nil {
 			t.Fatalf("GET %s returned an error: %v", path, err)
@@ -1155,8 +1157,8 @@ func TestCreateAppUnsupportedLanguageIsNotFound(t *testing.T) {
 		if strings.Contains(page, `lang="xx"`) || strings.Contains(page, `lang="EN"`) {
 			t.Errorf("GET %s rendered an unsupported lang attribute", path)
 		}
-		if !strings.Contains(page, "Page not found") || !strings.Contains(page, `lang-href="/fr"`) {
-			t.Errorf("GET %s did not render the English not-found page with a language switch", path)
+		if !strings.Contains(page, "Page not found") || !strings.Contains(page, wantLink) {
+			t.Errorf("GET %s did not render the English not-found page with %s", path, wantLink)
 		}
 	}
 }
@@ -1173,11 +1175,14 @@ func TestCreateAppNotFoundPageFollowsLanguage(t *testing.T) {
 		want           string
 		otherLink      string
 	}{
-		{"/fr/nope", "", "fr", "Page introuvable", `lang-href="/en"`},
-		{"/en/nope", "fr", "en", "Page not found", `lang-href="/fr"`},
-		{"/nope", "", "en", "Page not found", `lang-href="/fr"`},
-		{"/nope", "fr-CA,fr;q=0.9", "fr", "Page introuvable", `lang-href="/en"`},
-		{"/nope", "de", "en", "Page not found", `lang-href="/fr"`},
+		{"/fr/nope", "", "fr", "Page introuvable", `lang-href="/en/nope"`},
+		{"/en/nope", "fr", "en", "Page not found", `lang-href="/fr/nope"`},
+		{"/en/a/b/c", "", "en", "Page not found", `lang-href="/fr/a/b/c"`},
+		{"/fr/a/b/", "", "fr", "Page introuvable", `lang-href="/en/a/b/"`},
+		{"/nope", "", "en", "Page not found", `lang-href="/fr/nope"`},
+		{"/nope", "fr-CA,fr;q=0.9", "fr", "Page introuvable", `lang-href="/en/nope"`},
+		{"/nope", "de", "en", "Page not found", `lang-href="/fr/nope"`},
+		{"/decrypt", "", "en", "Page not found", `lang-href="/fr/decrypt"`},
 	}
 
 	for _, tc := range tests {
@@ -1198,6 +1203,61 @@ func TestCreateAppNotFoundPageFollowsLanguage(t *testing.T) {
 			if !strings.Contains(page, want) {
 				t.Errorf("GET %s (Accept-Language %q) did not contain %q", tc.path, tc.acceptLanguage, want)
 			}
+		}
+	}
+}
+
+func TestCreateAppNotFoundLanguageSwitchEscapesPathAndDropsQuery(t *testing.T) {
+	t.Parallel()
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+
+	tests := []struct {
+		target string
+		want   string
+	}{
+		{"/en/%22%3E%3Cscript%3Ealert(1)%3C/script%3E", `lang-href="/fr/%22%3E%3Cscript%3Ealert%281%29%3C/script%3E"`},
+		{"/en/a%20b%3Fc", `lang-href="/fr/a%20b%3Fc"`},
+		{"/en/nope?token=secret&x=1", `lang-href="/fr/nope"`},
+		{"/nope?token=secret", `lang-href="/fr/nope"`},
+		{"/en/a%2Fb/c", `lang-href="/fr/a%2Fb/c"`},
+		{"//evil.example/x", `lang-href="/fr//evil.example/x"`},
+	}
+
+	for _, tc := range tests {
+		resp, err := app.Test(httptest.NewRequest("GET", tc.target, nil))
+		if err != nil {
+			t.Fatalf("GET %s returned an error: %v", tc.target, err)
+		}
+		if resp.StatusCode != fiber.StatusNotFound {
+			t.Errorf("GET %s = %v, want %v", tc.target, resp.StatusCode, fiber.StatusNotFound)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		page := string(body)
+		if !strings.Contains(page, tc.want) {
+			start := strings.Index(page, "lang-href=")
+			t.Errorf("GET %s: want %s, got %s", tc.target, tc.want, page[start:start+min(80, len(page)-start)])
+		}
+		if strings.Contains(page, "<script>alert") || strings.Contains(page, "token=secret") {
+			t.Errorf("GET %s leaked unescaped input or the query into the page", tc.target)
+		}
+	}
+}
+
+func TestReescapePath(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct{ in, want string }{
+		{"/nope", "/nope"},
+		{"/a/b/", "/a/b/"},
+		{"/a%20b", "/a%20b"},
+		{"/a%2Fb", "/a%2Fb"},
+		{"/caf%C3%A9", "/caf%C3%A9"},
+		{"/bad%zz", ""},
+	}
+	for _, tc := range tests {
+		if got := reescapePath(tc.in); got != tc.want {
+			t.Errorf("reescapePath(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }
