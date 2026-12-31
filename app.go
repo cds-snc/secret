@@ -275,10 +275,13 @@ Preferred-Languages: en, fr`
 				lang = "en"
 			}
 		}
+		// The address may carry query parameters: they are echoed into the page, so
+		// the page must not be stored by a cache.
+		c.Set(fiber.HeaderCacheControl, "no-store, max-age=0")
 		return c.Status(fiber.StatusNotFound).Render("notfound", fiber.Map{
 			"Lang":       lang,
 			"OtherLang":  getOtherLanguage(lang),
-			"LangSuffix": reescapePath(path),
+			"LangSuffix": reescapePath(path) + reescapeQuery(c.Context().URI().QueryString()),
 		}, "base")
 	})
 
@@ -392,6 +395,37 @@ func reescapePath(rawPath string) string {
 		segments[i] = url.PathEscape(decoded)
 	}
 	return strings.Join(segments, "/")
+}
+
+// maxSwitchQueryLength bounds the raw query kept in the language switch.
+const maxSwitchQueryLength = 2048
+
+// reescapeQuery makes a well-formed query string from the raw one, keeping the
+// order and repeated names. Each name and value is decoded and encoded again,
+// so control characters, quotes and markup cannot reach the page unescaped. A
+// query that is too long or cannot be decoded is left out: the switch then
+// keeps the path only.
+func reescapeQuery(rawQuery []byte) string {
+	if len(rawQuery) == 0 || len(rawQuery) > maxSwitchQueryLength {
+		return ""
+	}
+	pairs := strings.Split(string(rawQuery), "&")
+	for i, pair := range pairs {
+		name, value, hasValue := strings.Cut(pair, "=")
+		decodedName, err := url.QueryUnescape(name)
+		if err != nil {
+			return ""
+		}
+		pairs[i] = url.QueryEscape(decodedName)
+		if hasValue {
+			decodedValue, err := url.QueryUnescape(value)
+			if err != nil {
+				return ""
+			}
+			pairs[i] += "=" + url.QueryEscape(decodedValue)
+		}
+	}
+	return "?" + strings.Join(pairs, "&")
 }
 
 func isSupportedLanguage(language string) bool {
