@@ -1034,7 +1034,7 @@ func TestFrenchLocaleTranslations(t *testing.T) {
 	translations := loadLocales()["fr"]
 	want := map[string]string{
 		"Paste a password, secret message or private link below.": "Collez votre mot de passe, message secret ou lien privé ci-dessous.",
-		"Keep sensitive info out of your email and chat logs.": "Ne stockez aucune information confidentielle dans vos courriels ou fils de discussion.",
+		"Keep sensitive info out of your email and chat logs.":    "Ne stockez aucune information confidentielle dans vos courriels ou fils de discussion.",
 		"Share this link:":                    "Partager ce lien :",
 		"Burn this secret":                    "Supprimer ce secret",
 		"Click \"View Secret\" to continue":   "Cliquez sur « Consulter le secret » pour continuer",
@@ -1080,6 +1080,28 @@ func TestFrenchLocaleTranslations(t *testing.T) {
 				t.Errorf("GET %s did not contain French text %q", path, expected)
 			}
 		}
+	}
+}
+
+func TestFrenchSecretContentPlaceholderUsesEllipsis(t *testing.T) {
+	t.Parallel()
+
+	const expectedPlaceholder = "Votre contenu secret est à coller ici..."
+	if got := loadLocales()["fr"]["Secret content goes here..."]; got != expectedPlaceholder {
+		t.Fatalf("French secret-content placeholder = %q, want %q", got, expectedPlaceholder)
+	}
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+	resp, err := app.Test(httptest.NewRequest("GET", "/fr", nil))
+	if err != nil {
+		t.Fatalf("GET /fr returned an error: %v", err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("reading GET /fr response: %v", err)
+	}
+	if !strings.Contains(string(body), `placeholder="`+expectedPlaceholder+`"`) {
+		t.Errorf("GET /fr did not render the French placeholder %q", expectedPlaceholder)
 	}
 }
 
