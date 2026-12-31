@@ -1201,3 +1201,48 @@ func TestCreateAppNotFoundPageFollowsLanguage(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateAppIndexKeepsOnlyLifetimeAcrossLanguageSwitch(t *testing.T) {
+	t.Parallel()
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+
+	for _, lang := range []string{"en", "fr"} {
+		resp, err := app.Test(httptest.NewRequest("GET", "/"+lang, nil))
+		if err != nil {
+			t.Fatalf("GET /%s returned an error: %v", lang, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		page := string(body)
+
+		// The create form is client-side only, so the page must carry the
+		// script that hands the lifetime choice to the other language's page.
+		for _, want := range []string{
+			`const lang = "` + lang + `";`,
+			`sessionStorage.setItem(DRAFT_KEY`,
+			`sessionStorage.removeItem(DRAFT_KEY)`,
+			`draft.lang === lang`,
+			`setTimeout(discardDraft, DRAFT_MAX_AGE_MS)`,
+			`event.persisted`,
+			`event.ctrlKey`,
+			`$("#ttl").val()`,
+		} {
+			if !strings.Contains(page, want) {
+				t.Errorf("GET /%s did not contain %q", lang, want)
+			}
+		}
+
+		// The secret and the additional password must never reach browser storage.
+		for _, unwanted := range []string{
+			`localStorage`,
+			`draft.secret`,
+			`draft.password`,
+			`secret: $(`,
+			`password: $(`,
+		} {
+			if strings.Contains(page, unwanted) {
+				t.Errorf("GET /%s unexpectedly contained %q", lang, unwanted)
+			}
+		}
+	}
+}

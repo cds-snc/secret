@@ -280,4 +280,90 @@
         $('#view-btn').addClass("bg-opacity-20")
         retrieveEncryption(viewId)
     })
+
+    // Keep the lifetime choice when the person switches language. The secret and
+    // the additional password are never written to browser storage: they are
+    // lost on a switch. Only the lifetime is handed to the other language's page
+    // through sessionStorage (this tab only). It is stored only when the switch
+    // link is clicked, read once by the next page, and removed after
+    // DRAFT_MAX_AGE_MS if the page is not left.
+    const DRAFT_KEY = "emc:language-switch-draft";
+    const DRAFT_MAX_AGE_MS = 60 * 1000;
+
+    const otherLangCode = lang === "en" ? "fr" : "en";
+
+    const discardDraft = () => {
+        try {
+            sessionStorage.removeItem(DRAFT_KEY);
+        } catch (error) {
+            // Nothing stored that could be removed.
+        }
+    };
+
+    const saveDraft = () => {
+        try {
+            sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
+                lang: otherLangCode,
+                at: Date.now(),
+                ttl: $("#ttl").val() || "",
+            }));
+            // If the page is not left (cancelled navigation), do not keep the
+            // entry around: a page that is really left takes its timer with it.
+            setTimeout(discardDraft, DRAFT_MAX_AGE_MS);
+        } catch (error) {
+            // Storage can be unavailable (private mode, quota): switch without the draft.
+        }
+    };
+
+    const takeDraft = () => {
+        try {
+            const stored = sessionStorage.getItem(DRAFT_KEY);
+            sessionStorage.removeItem(DRAFT_KEY);
+            const draft = JSON.parse(stored);
+            if (draft && draft.lang === lang && Date.now() - draft.at < DRAFT_MAX_AGE_MS) {
+                return draft;
+            }
+        } catch (error) {
+            // No usable draft.
+        }
+        return null;
+    };
+
+    // The GCDS field draws its inner control after the page loads, so wait for it.
+    const restoreDraft = (draft, attemptsLeft = 100) => {
+        if ($("#ttl").length === 0) {
+            if (attemptsLeft > 0) {
+                setTimeout(() => restoreDraft(draft, attemptsLeft - 1), 50);
+            }
+            return;
+        }
+        if (draft.ttl) {
+            $("#ttl").val(draft.ttl);
+        }
+    };
+
+    if ($("#generate-btn").length) {
+        const draft = takeDraft();
+        if (draft) {
+            restoreDraft(draft);
+        }
+
+        // The language link is drawn inside gcds-header, so find it in the click's path.
+        document.addEventListener("click", (event) => {
+            const header = document.querySelector("gcds-header");
+            const target = header && header.getAttribute("lang-href");
+            const link = event.composedPath().find((node) => node.tagName === "A" && node.getAttribute("href") === target);
+            // A modified click (new tab or window) leaves this page open.
+            if (link && !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) {
+                saveDraft();
+            }
+        }, true);
+
+        // Coming back to this page from the history cache: the switch did not finish.
+        window.addEventListener("pageshow", (event) => {
+            if (event.persisted) {
+                discardDraft();
+            }
+        });
+    }
 </script>
