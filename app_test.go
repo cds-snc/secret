@@ -417,6 +417,39 @@ func TestCreateAppHeadingFollowsLanguage(t *testing.T) {
 	}
 }
 
+func TestCreateAppTranslatesFormForEachLanguage(t *testing.T) {
+	t.Parallel()
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+
+	tests := []struct {
+		path      string
+		want      string
+		notWanted string
+	}{
+		{"/en", "Create a secret link", "Créer un lien secret"},
+		{"/fr", "Créer un lien secret", "Create a secret link"},
+	}
+
+	for _, tc := range tests {
+		resp, err := app.Test(httptest.NewRequest("GET", tc.path, nil))
+		if err != nil {
+			t.Fatalf("GET %s returned an error: %v", tc.path, err)
+		}
+		if resp.StatusCode != fiber.StatusOK {
+			t.Errorf("GET %s = %v, want %v", tc.path, resp.StatusCode, fiber.StatusOK)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		page := string(body)
+		if !strings.Contains(page, tc.want) {
+			t.Errorf("GET %s did not contain localized text %q", tc.path, tc.want)
+		}
+		if strings.Contains(page, tc.notWanted) {
+			t.Errorf("GET %s contained text from the other locale %q", tc.path, tc.notWanted)
+		}
+	}
+}
+
 func TestCreateAppAPIErrorsFollowAcceptLanguage(t *testing.T) {
 	t.Parallel()
 
@@ -966,22 +999,31 @@ func TestGetOtherLanguage(t *testing.T) {
 func TestLoadLocales(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name string
-		want int
-	}{
-		{
-			name: "Load Locales",
-			want: 2,
-		},
+	locales := loadLocales()
+	if len(locales) != 2 {
+		t.Fatalf("loadLocales() returned %d locales, want 2", len(locales))
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := loadLocales()
-			if len(got) != tt.want {
-				t.Errorf("loadLocales() = %v, want %v", len(got), tt.want)
+	for language, translations := range locales {
+		otherLanguage := getOtherLanguage(language)
+		otherTranslations, ok := locales[otherLanguage]
+		if !ok {
+			t.Fatalf("locale %q has no corresponding %q locale", language, otherLanguage)
+		}
+
+		for key, value := range translations {
+			if value == "" {
+				t.Errorf("locale %q has an empty translation for %q", language, key)
 			}
-		})
+			if _, ok := otherTranslations[key]; !ok {
+				t.Errorf("locale %q has no matching key %q", otherLanguage, key)
+			}
+		}
+
+		for key := range otherTranslations {
+			if _, ok := translations[key]; !ok {
+				t.Errorf("locale %q has no matching key %q", language, key)
+			}
+		}
 	}
 }
