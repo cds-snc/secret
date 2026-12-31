@@ -106,6 +106,8 @@ github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue v1.21.21 h1:OLcCf/6
 github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue v1.21.21/go.mod h1:jRhavWi0FfbxhRmWOnM5wIx40vQ1G/6DdD3Apv8kXqw=
 github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue v1.21.26 h1:GMVSOlJP8Rd7fzD/Cx0Ifhyv3rP6mHUadNvNhl4OdKI=
 github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue v1.21.26/go.mod h1:6ri1jHuAwbagt7Q5wZb1BvSGbxa2yv1senwZZCoQa38=
+github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue v1.21.33 h1:ijWpDYrceQuzCT651vHtCeCyoi4b4GbweV0mm/Oq3pY=
+github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue v1.21.33/go.mod h1:BelKzc1l94dp5C0IB2EgWJkS5Dyx5lChTyeAgPH/ZLQ=
 github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.18.31 h1:kfVL5wAunCJycL6MOQ6aNh6PlAYEymflcjuKmrWUA0o=
 github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.18.31/go.mod h1:nWfRNDAppujCQgOUd43lKT4yeLv9z3nJ3bw1G3BgQKo=
 github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.18.40 h1:r5aGipEVgI9aT/tAGjdrPbDQvIAKdTrS3rUPQtG4Rmo=
@@ -246,6 +248,8 @@ github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.47.0 h1:oOwgaAgzDhepqUDT
 github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.47.0/go.mod h1:4OHltsL4eJAx/C2Kkg8IR0rr6+SNrPPbsLHsl3RqlpU=
 github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.48.3 h1:VZnr2KD8sOAxl070EXyNOuUX7ftVPmVwOc0DZPHbakc=
 github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.48.3/go.mod h1:RJREm76vMolVnZ143AIialazFYy786prupahfnyHB0k=
+github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.50.3 h1:lZmiPtVQBtSKLvfaijfidxN8JjigosHCJgOtWE1AlhE=
+github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.50.3/go.mod h1:OAsyf6OYJ5unQ5gLTh9PvjVO48w/ZJzacrnlNE6XQTk=
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.13 h1:mbRIur/BiHK6SKPjoBIXSE/hJ6g6JGRLuxQy1jGjlN4=
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.13/go.mod h1:ITg9em2KbJx1s0y4aqRX5OYWG6HBZ5TVR//OdpEZ2CQ=
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.19 h1:bAdDl/HkGCcGPoe25ToSHEw23VIxt6CT5fLcg111BKg=
