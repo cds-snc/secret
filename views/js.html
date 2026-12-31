@@ -281,10 +281,12 @@
         retrieveEncryption(viewId)
     })
 
-    // Keep the unsaved create form when the person switches language. The form
-    // is not submitted to the server, so the entries are handed to the other
-    // language's page through sessionStorage (this tab only). They are stored
-    // only when the switch link is clicked, read once by the next page, and removed after DRAFT_MAX_AGE_MS if the page is not left.
+    // Keep the lifetime choice when the person switches language. The secret and
+    // the additional password are never written to browser storage: they are
+    // lost on a switch. Only the lifetime is handed to the other language's page
+    // through sessionStorage (this tab only). It is stored only when the switch
+    // link is clicked, read once by the next page, and removed after
+    // DRAFT_MAX_AGE_MS if the page is not left.
     const DRAFT_KEY = "emc:language-switch-draft";
     const DRAFT_MAX_AGE_MS = 60 * 1000;
 
@@ -303,12 +305,10 @@
             sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
                 lang: otherLangCode,
                 at: Date.now(),
-                secret: $("#secret").val() || "",
-                password: $("#optional_pass").val() || "",
                 ttl: $("#ttl").val() || "",
             }));
             // If the page is not left (cancelled navigation), do not keep the
-            // plaintext around: a page that is really left takes its timer with it.
+            // entry around: a page that is really left takes its timer with it.
             setTimeout(discardDraft, DRAFT_MAX_AGE_MS);
         } catch (error) {
             // Storage can be unavailable (private mode, quota): switch without the draft.
@@ -329,19 +329,16 @@
         return null;
     };
 
-    // The GCDS fields draw their inner controls after the page loads, so wait for them.
+    // The GCDS field draws its inner control after the page loads, so wait for it.
     const restoreDraft = (draft, attemptsLeft = 100) => {
-        const fields = [["#secret", draft.secret], ["#optional_pass", draft.password], ["#ttl", draft.ttl]];
-        if (fields.some(([selector]) => $(selector).length === 0)) {
+        if ($("#ttl").length === 0) {
             if (attemptsLeft > 0) {
                 setTimeout(() => restoreDraft(draft, attemptsLeft - 1), 50);
             }
             return;
         }
-        for (const [selector, value] of fields) {
-            if (value) {
-                $(selector).val(value);
-            }
+        if (draft.ttl) {
+            $("#ttl").val(draft.ttl);
         }
     };
 
