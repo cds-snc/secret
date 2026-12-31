@@ -1148,3 +1148,37 @@ func TestCreateAppNotFoundPageFollowsLanguage(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateAppIndexKeepsDraftAcrossLanguageSwitch(t *testing.T) {
+	t.Parallel()
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+
+	for _, lang := range []string{"en", "fr"} {
+		resp, err := app.Test(httptest.NewRequest("GET", "/"+lang, nil))
+		if err != nil {
+			t.Fatalf("GET /%s returned an error: %v", lang, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		page := string(body)
+
+		// The create form is client-side only, so the page must carry the
+		// script that hands the entries to the other language's page.
+		for _, want := range []string{
+			`const lang = "` + lang + `";`,
+			`sessionStorage.setItem(DRAFT_KEY`,
+			`sessionStorage.removeItem(DRAFT_KEY)`,
+			`draft.lang === lang`,
+			`setTimeout(discardDraft, DRAFT_MAX_AGE_MS)`,
+			`event.persisted`,
+			`event.ctrlKey`,
+			`$("#secret").val()`,
+			`$("#optional_pass").val()`,
+			`$("#ttl").val()`,
+		} {
+			if !strings.Contains(page, want) {
+				t.Errorf("GET /%s did not contain %q", lang, want)
+			}
+		}
+	}
+}
