@@ -1027,3 +1027,124 @@ func TestLoadLocales(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateAppLanguageSwitchKeepsThePage(t *testing.T) {
+	t.Parallel()
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+	id := "0b6f2a48-5c8e-4d7e-9a53-7c1f1d1d2f10"
+
+	tests := []struct {
+		path   string
+		status int
+		want   string
+	}{
+		{"/", fiber.StatusOK, `lang-href="/fr"`},
+		{"/en", fiber.StatusOK, `lang-href="/fr"`},
+		{"/fr", fiber.StatusOK, `lang-href="/en"`},
+		{"/en/view/" + id, fiber.StatusOK, `lang-href="/fr/view/` + id + `"`},
+		{"/fr/view/" + id, fiber.StatusOK, `lang-href="/en/view/` + id + `"`},
+		{"/fr/view/abc", fiber.StatusBadRequest, `lang-href="/en/view/abc"`},
+		{"/en/view/abc", fiber.StatusBadRequest, `lang-href="/fr/view/abc"`},
+	}
+
+	for _, tc := range tests {
+		resp, err := app.Test(httptest.NewRequest("GET", tc.path, nil))
+		if err != nil {
+			t.Fatalf("GET %s returned an error: %v", tc.path, err)
+		}
+		if resp.StatusCode != tc.status {
+			t.Errorf("GET %s = %v, want %v", tc.path, resp.StatusCode, tc.status)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		if !strings.Contains(string(body), tc.want) {
+			t.Errorf("GET %s did not contain %q", tc.path, tc.want)
+		}
+	}
+}
+
+func TestCreateAppLanguageSwitchEscapesInvalidID(t *testing.T) {
+	t.Parallel()
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+
+	resp, err := app.Test(httptest.NewRequest("GET", `/en/view/%22%3E%3Cscript%3Ealert(1)%3C%2Fscript%3E`, nil))
+	if err != nil {
+		t.Fatalf("GET returned an error: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	page := string(body)
+	if strings.Contains(page, "<script>alert(1)") {
+		t.Errorf("page contains unescaped markup from the id")
+	}
+	if !strings.Contains(page, `lang-href="/fr/view/%22%3E%3Cscript%3Ealert%281%29%3C%2Fscript%3E"`) {
+		start := strings.Index(page, "lang-href=")
+		t.Errorf("language link is not a safely escaped path: %s", page[start:start+120])
+	}
+}
+
+func TestCreateAppUnsupportedLanguageIsNotFound(t *testing.T) {
+	t.Parallel()
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+	id := "0b6f2a48-5c8e-4d7e-9a53-7c1f1d1d2f10"
+
+	for _, path := range []string{"/xx", "/EN", "/xx/view/" + id} {
+		resp, err := app.Test(httptest.NewRequest("GET", path, nil))
+		if err != nil {
+			t.Fatalf("GET %s returned an error: %v", path, err)
+		}
+		if resp.StatusCode != fiber.StatusNotFound {
+			t.Errorf("GET %s = %v, want %v", path, resp.StatusCode, fiber.StatusNotFound)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		page := string(body)
+		if strings.Contains(page, `lang="xx"`) || strings.Contains(page, `lang="EN"`) {
+			t.Errorf("GET %s rendered an unsupported lang attribute", path)
+		}
+		if !strings.Contains(page, "Page not found") || !strings.Contains(page, `lang-href="/fr"`) {
+			t.Errorf("GET %s did not render the English not-found page with a language switch", path)
+		}
+	}
+}
+
+func TestCreateAppNotFoundPageFollowsLanguage(t *testing.T) {
+	t.Parallel()
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+
+	tests := []struct {
+		path           string
+		acceptLanguage string
+		lang           string
+		want           string
+		otherLink      string
+	}{
+		{"/fr/nope", "", "fr", "Page introuvable", `lang-href="/en"`},
+		{"/en/nope", "fr", "en", "Page not found", `lang-href="/fr"`},
+		{"/nope", "", "en", "Page not found", `lang-href="/fr"`},
+		{"/nope", "fr-CA,fr;q=0.9", "fr", "Page introuvable", `lang-href="/en"`},
+		{"/nope", "de", "en", "Page not found", `lang-href="/fr"`},
+	}
+
+	for _, tc := range tests {
+		req := httptest.NewRequest("GET", tc.path, nil)
+		if tc.acceptLanguage != "" {
+			req.Header.Set("Accept-Language", tc.acceptLanguage)
+		}
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("GET %s returned an error: %v", tc.path, err)
+		}
+		if resp.StatusCode != fiber.StatusNotFound {
+			t.Errorf("GET %s = %v, want %v", tc.path, resp.StatusCode, fiber.StatusNotFound)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		page := string(body)
+		for _, want := range []string{`<html lang="` + tc.lang + `"`, tc.want, tc.otherLink} {
+			if !strings.Contains(page, want) {
+				t.Errorf("GET %s (Accept-Language %q) did not contain %q", tc.path, tc.acceptLanguage, want)
+			}
+		}
+	}
+}
