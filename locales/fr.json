@@ -35,5 +35,15 @@
     "The password is incorrect, or the encrypted message is damaged.": "Le mot de passe est incorrect ou le message chiffré est endommagé.",
     "Unable to create the secret link. Please try again.": "Impossible de créer le lien secret. Veuillez réessayer.",
     "Unable to encrypt the secret. Please try again.": "Impossible de chiffrer le secret. Veuillez réessayer.",
-    "The secret is too long after encryption. Please shorten it.": "Le secret est trop long après le chiffrement. Veuillez le raccourcir."
+    "The secret is too long after encryption. Please shorten it.": "Le secret est trop long après le chiffrement. Veuillez le raccourcir.",
+    "Encrypted Message": "Message chiffré",
+    "Invalid UUID": "UUID non valide",
+    "Secret not found": "Secret introuvable",
+    "Internal server error": "Erreur interne du serveur",
+    "Invalid JSON": "JSON non valide",
+    "invalid TTL": "Durée de vie non valide",
+    "secret too long": "Le secret est trop long",
+    "invalid client encryption envelope": "Enveloppe de chiffrement du client non valide",
+    "This secret link is not valid": "Ce lien secret n'est pas valide",
+    "The link is incomplete or damaged. Check that you copied the whole link, or ask the sender for a new one.": "Le lien est incomplet ou endommagé. Vérifiez que vous avez copié le lien en entier ou demandez-en un nouveau à l'expéditeur."
 }
