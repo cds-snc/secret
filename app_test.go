@@ -1034,11 +1034,12 @@ func TestFrenchLocaleTranslations(t *testing.T) {
 	translations := loadLocales()["fr"]
 	want := map[string]string{
 		"Keep sensitive info out of your email and chat logs.": "Ne stockez aucune information confidentielle dans vos courriels ou fils de discussion.",
-		"Share this link:": "Partager ce lien :",
-		"Burn this secret": "Supprimer ce secret",
-		"Click \"View Secret\" to continue": "Cliquez sur « Consulter le secret » pour continuer",
-		"Careful: We will only show it once.": "Attention : Le secret ne sera affiché qu’une seule fois.",
-		"Decrypt message with password": "Déchiffrer le message avec un mot de passe",
+		"Share this link:":                    "Partager ce lien :",
+		"Burn this secret":                    "Supprimer ce secret",
+		"Click \"View Secret\" to continue":   "Cliquez sur « Consulter le secret » pour continuer",
+		"Careful: We will only show it once.": "Attention : le secret ne sera affiché qu’une seule fois.",
+		"This message is for you:":            "Ce message est pour vous :",
+		"Decrypt message with password":       "Déchiffrer le message avec un mot de passe",
 	}
 
 	for key, expected := range want {
@@ -1058,7 +1059,8 @@ func TestFrenchLocaleTranslations(t *testing.T) {
 		},
 		"/fr/view/0b6f2a48-5c8e-4d7e-9a53-7c1f1d1d2f10": {
 			"Cliquez sur « Consulter le secret » pour continuer",
-			"Attention : Le secret ne sera affiché qu’une seule fois.",
+			"Attention : le secret ne sera affiché qu’une seule fois.",
+			"Ce message est pour vous :",
 			"Déchiffrer le message avec un mot de passe",
 		},
 	}
