@@ -264,8 +264,12 @@ Preferred-Languages: en, fr`
 	// Anything no route handled: a page in the shared layout, in the language of
 	// the URL (or the browser's preference), with a way to switch language.
 	app.Use(func(c *fiber.Ctx) error {
-		lang := firstPathSegment(c.Path())
-		if !isSupportedLanguage(lang) {
+		path := c.Path()
+		lang := firstPathSegment(path)
+		if isSupportedLanguage(lang) {
+			// The language is already in the address: keep what follows it.
+			path = strings.TrimPrefix(strings.TrimPrefix(path, "/"), lang)
+		} else {
 			lang = c.AcceptsLanguages("en", "fr")
 			if !isSupportedLanguage(lang) {
 				lang = "en"
@@ -274,7 +278,7 @@ Preferred-Languages: en, fr`
 		return c.Status(fiber.StatusNotFound).Render("notfound", fiber.Map{
 			"Lang":       lang,
 			"OtherLang":  getOtherLanguage(lang),
-			"LangSuffix": "",
+			"LangSuffix": reescapePath(path),
 		}, "base")
 	})
 
@@ -372,6 +376,22 @@ func invalidViewSuffix(rawID string) string {
 		return ""
 	}
 	return "/view/" + url.PathEscape(id)
+}
+
+// reescapePath makes a well-formed path from the raw request path, segment by
+// segment so an encoded "/" stays inside its segment. Fiber hands back the raw
+// path, so every segment is decoded and encoded again. A path that cannot be
+// decoded is left out: the switch then leads to the other language's home page.
+func reescapePath(rawPath string) string {
+	segments := strings.Split(rawPath, "/")
+	for i, segment := range segments {
+		decoded, err := url.PathUnescape(segment)
+		if err != nil {
+			return ""
+		}
+		segments[i] = url.PathEscape(decoded)
+	}
+	return strings.Join(segments, "/")
 }
 
 func isSupportedLanguage(language string) bool {
