@@ -1033,6 +1033,7 @@ func TestFrenchLocaleTranslations(t *testing.T) {
 
 	translations := loadLocales()["fr"]
 	want := map[string]string{
+		"Paste a password, secret message or private link below.": "Collez votre mot de passe, message secret ou lien privé ci-dessous.",
 		"Keep sensitive info out of your email and chat logs.": "Ne stockez aucune information confidentielle dans vos courriels ou fils de discussion.",
 		"Share this link:":                    "Partager ce lien :",
 		"Burn this secret":                    "Supprimer ce secret",
@@ -1053,6 +1054,7 @@ func TestFrenchLocaleTranslations(t *testing.T) {
 	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
 	pages := map[string][]string{
 		"/fr": {
+			"Collez votre mot de passe, message secret ou lien privé ci-dessous.",
 			"Ne stockez aucune information confidentielle dans vos courriels ou fils de discussion.",
 			"Partager ce lien :",
 			"Supprimer ce secret",
