@@ -104,10 +104,21 @@ func CreateAppWithConfig(encryptionBackend encryption.EncryptionBackend, storage
 
 	app.Get("/.well-known/security.txt", func(c *fiber.Ctx) error {
 		c.Set("Content-Type", "text/plain")
-		securityTxt := `Contact: mailto:ZZTBSCYBERS@tbs-sct.gc.ca
+		securityTxt := `# French version: https://encrypted-message.cdssandbox.xyz/fr/.well-known/security.txt
+Contact: mailto:ZZTBSCYBERS@tbs-sct.gc.ca
 Contact: https://hackerone.com/tbs-sct/
-Canonical: https://cdssandbox.xyz/.well-known/security.txt
-Expires: 2027-04-01T00:00:00Z 
+Canonical: https://encrypted-message.cdssandbox.xyz/.well-known/security.txt
+Expires: 2027-04-01T00:00:00Z
+Preferred-Languages: en, fr`
+		return c.SendString(securityTxt)
+	})
+	app.Get("/fr/.well-known/security.txt", func(c *fiber.Ctx) error {
+		c.Set("Content-Type", "text/plain")
+		securityTxt := `# Version anglaise : https://encrypted-message.cdssandbox.xyz/.well-known/security.txt
+Contact: mailto:ZZTBSCYBERS@tbs-sct.gc.ca
+Contact: https://hackerone.com/tbs-sct/
+Canonical: https://encrypted-message.cdssandbox.xyz/fr/.well-known/security.txt
+Expires: 2027-04-01T00:00:00Z
 Preferred-Languages: en, fr`
 		return c.SendString(securityTxt)
 	})
