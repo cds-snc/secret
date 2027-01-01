@@ -396,14 +396,40 @@
         if (restoreFocus && state.focusedField) main.querySelector(`#${state.focusedField}`)?.focus();
     };
 
-    const waitForFields = async (main, attemptsLeft = 100) => {
-        const fields = Array.from(main.querySelectorAll("gcds-textarea, gcds-input, gcds-select"));
-        const ready = fields.every((field) =>
-            field.shadowRoot && field.shadowRoot.querySelector("input, textarea, select")
-        );
-        if (ready || attemptsLeft === 0) return;
-        await new Promise(resolve => setTimeout(resolve, 25));
-        return waitForFields(main, attemptsLeft - 1);
+    // A field is ready when its inner control exists in its shadow root or in its
+    // own children (the components may render without a shadow root), or when its
+    // custom element is defined and Stencil has marked it as rendered ("hydrated").
+    const fieldControls = "input, textarea, select";
+    const fieldIsReady = (field) =>
+        Boolean(field.shadowRoot?.querySelector(fieldControls) || field.querySelector(fieldControls)) ||
+        (Boolean(customElements.get(field.localName)) && field.classList.contains("hydrated"));
+
+    const waitForFields = async (main, limitMs = 2500) => {
+        const pending = () => Array.from(main.querySelectorAll("gcds-textarea, gcds-input, gcds-select"))
+            .filter((field) => !fieldIsReady(field));
+        if (!pending().length) return;
+
+        // Wait for the definitions instead of polling for them; bounded so that a
+        // component script that never loads cannot hold the language switch.
+        const deadline = Date.now() + limitMs;
+        let timer;
+        const limit = new Promise(resolve => { timer = setTimeout(resolve, limitMs); });
+        const tags = new Set(pending().map((field) => field.localName));
+        await Promise.race([
+            Promise.all(Array.from(tags, (tag) => customElements.whenDefined(tag))),
+            limit,
+        ]);
+        clearTimeout(timer);
+
+        // Defined elements render shortly after; poll briefly for that.
+        while (pending().length && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        const stalled = pending();
+        if (stalled.length) {
+            console.warn("Language switch: form fields were not ready after " + limitMs + " ms; continuing with the swap.",
+                stalled.map((field) => field.localName + (field.id ? "#" + field.id : "")));
+        }
     };
 
     let renderedUrl = window.location.pathname + window.location.search + window.location.hash;

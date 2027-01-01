@@ -1443,3 +1443,34 @@ func TestCreateAppRendersInMemoryLanguageSwitch(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateAppLanguageSwitchFieldWaitIsBounded(t *testing.T) {
+	t.Parallel()
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+
+	for _, lang := range []string{"en", "fr"} {
+		resp, err := app.Test(httptest.NewRequest("GET", "/"+lang, nil))
+		if err != nil {
+			t.Fatalf("GET /%s returned an error: %v", lang, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		page := string(body)
+
+		// Fields rendered without a shadow root must count as ready, the wait must
+		// use the custom element definitions, and hitting the limit must be logged.
+		for _, want := range []string{
+			`field.shadowRoot?.querySelector(fieldControls) || field.querySelector(fieldControls)`,
+			`customElements.get(field.localName)`,
+			`customElements.whenDefined(tag)`,
+			`console.warn("Language switch: form fields were not ready after `,
+		} {
+			if !strings.Contains(page, want) {
+				t.Errorf("GET /%s did not contain %q", lang, want)
+			}
+		}
+		if strings.Contains(page, `field.shadowRoot && field.shadowRoot.querySelector("input, textarea, select")`) {
+			t.Errorf("GET /%s still requires a shadow root for a field to be ready", lang)
+		}
+	}
+}
