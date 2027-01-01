@@ -1359,13 +1359,16 @@ func TestCreateAppRendersInMemoryLanguageSwitch(t *testing.T) {
 			`let lang = "` + lang + `";`,
 			`signal: controller.signal`,
 			`new AbortController()`,
+			`if (languageSwitchStage) languageSwitchStage.remove();`,
+			`languageSwitchStage = stagedMain;`,
+			`if (languageSwitchStage === stagedMain) languageSwitchStage = null;`,
 			`response.status !== 400 && response.status !== 404`,
 			`event.preventDefault();`,
 			`renderLanguage(target);`,
 			`"secret", "optional_pass", "ttl", "link"`,
 			`if (field) values[id] = $(field).val();`,
 			`if (field) $(field).val(value);`,
-			`await waitForFields(currentMain);`,
+			`await waitForFields(stagedMain);`,
 			`let retrievedSecret = "";`,
 			`let hasRetrievedSecret = false;`,
 			`let retrievedSecretNeedsPassword = false;`,
@@ -1392,6 +1395,13 @@ func TestCreateAppRendersInMemoryLanguageSwitch(t *testing.T) {
 			`mergeRetrievalResult(state);`,
 			`if (decrypt && retrievedSecretNeedsPassword && retrievedSecret) decrypt.classList.remove("d-none");`,
 			`if (hasRetrievedSecret) {`,
+			`const state = capturePageState();`,
+			`stagedMain.hidden = true;`,
+			`currentMain.append(stagedMain);`,
+			`await waitForFields(stagedMain);`,
+			`restorePageState(stagedMain, state, false);`,
+			`currentMain.replaceChildren(...Array.from(stagedMain.childNodes));`,
+			`$(main).find("#burn-btn").data("id", state.burnId);`,
 			`const header = document.createElement("gcds-header");`,
 			`currentHeader.replaceWith(header);`,
 			`linkReadOnly: main.querySelector("#link")?.readOnly`,
@@ -1411,11 +1421,14 @@ func TestCreateAppRendersInMemoryLanguageSwitch(t *testing.T) {
 		if got := strings.Count(page, `retrieveEncryption(viewId)`); got != 1 {
 			t.Errorf("GET /%s invokes one-time retrieval %d times, want exactly once", lang, got)
 		}
-		waitForFields := strings.Index(page, `await waitForFields(currentMain);`)
+		captureState := strings.Index(page, `const state = capturePageState();`)
+		stageContent := strings.Index(page, `currentMain.append(stagedMain);`)
+		waitForFields := strings.Index(page, `await waitForFields(stagedMain);`)
 		mergeResult := strings.Index(page, `mergeRetrievalResult(state);`)
-		restoreState := strings.Index(page, `restorePageState(currentMain, state);`)
-		if waitForFields < 0 || mergeResult <= waitForFields || restoreState <= mergeResult {
-			t.Errorf("GET /%s does not merge an in-flight retrieval result after field initialization and before restoring state", lang)
+		restoreState := strings.Index(page, `restorePageState(stagedMain, state, false);`)
+		swapContent := strings.Index(page, `currentMain.replaceChildren(...Array.from(stagedMain.childNodes));`)
+		if captureState < 0 || stageContent <= captureState || waitForFields <= stageContent || mergeResult <= waitForFields || restoreState <= mergeResult || swapContent <= restoreState {
+			t.Errorf("GET /%s does not prepare and restore the translated page state before replacing the visible content", lang)
 		}
 
 		// Secret content and passwords must stay out of browser storage and URL state.

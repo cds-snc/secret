@@ -358,7 +358,7 @@
         if (hasRevealedSecret) state.values.secret = revealedSecret;
     };
 
-    const restorePageState = (main, state) => {
+    const restorePageState = (main, state, restoreFocus = true) => {
         for (const [id, value] of Object.entries(state.values)) {
             const field = main.querySelector(`#${id}`);
             if (field) $(field).val(value);
@@ -392,8 +392,8 @@
             if (secret && hasRevealedSecret) secret.classList.remove("d-none");
             if (decrypt && retrievedSecretNeedsPassword && retrievedSecret) decrypt.classList.remove("d-none");
         }
-        if (state.burnId !== undefined) $("#burn-btn").data("id", state.burnId);
-        if (state.focusedField) main.querySelector(`#${state.focusedField}`)?.focus();
+        if (state.burnId !== undefined) $(main).find("#burn-btn").data("id", state.burnId);
+        if (restoreFocus && state.focusedField) main.querySelector(`#${state.focusedField}`)?.focus();
     };
 
     const waitForFields = async (main, attemptsLeft = 100) => {
@@ -409,14 +409,18 @@
     let renderedUrl = window.location.pathname + window.location.search + window.location.hash;
     let languageSwitchRequest = 0;
     let languageSwitchController = null;
+    let languageSwitchStage = null;
     const renderLanguage = async (target, addHistory = true) => {
         const targetUrl = new URL(target, window.location.href);
         if (targetUrl.origin !== window.location.origin) return;
         if (!targetUrl.hash) targetUrl.hash = window.location.hash;
         const requestId = ++languageSwitchRequest;
         if (languageSwitchController) languageSwitchController.abort();
+        if (languageSwitchStage) languageSwitchStage.remove();
+        languageSwitchStage = null;
         const controller = new AbortController();
         languageSwitchController = controller;
+        let stagedMain;
         try {
             const response = await fetch(targetUrl.href, { headers: { Accept: "text/html" }, signal: controller.signal });
             if (requestId !== languageSwitchRequest) return;
@@ -432,19 +436,34 @@
                 return;
             }
 
-            const state = capturePageState();
             const currentHeader = document.querySelector("gcds-header");
             const currentFooter = document.querySelector("gcds-footer");
             const nextHeader = page.querySelector("gcds-header");
             const nextFooter = page.querySelector("gcds-footer");
-            currentMain.replaceChildren(...Array.from(nextMain.childNodes, node => document.importNode(node, true)));
+            const state = capturePageState();
+            stagedMain = document.createElement("div");
+            languageSwitchStage = stagedMain;
+            stagedMain.hidden = true;
+            stagedMain.replaceChildren(...Array.from(nextMain.childNodes, node => document.importNode(node, true)));
+            currentMain.append(stagedMain);
+            await waitForFields(stagedMain);
+            if (requestId !== languageSwitchRequest) {
+                stagedMain.remove();
+                if (languageSwitchStage === stagedMain) languageSwitchStage = null;
+                return;
+            }
+            mergeRetrievalResult(state);
+            restorePageState(stagedMain, state, false);
+
+            // Keep the current language visible until translated fields are ready
+            // and the retrieved secret's in-memory state has been restored.
+            currentMain.replaceChildren(...Array.from(stagedMain.childNodes));
+            stagedMain.remove();
+            languageSwitchStage = null;
             for (const attribute of ["data-generate-error", "data-encrypt-error", "data-secret-too-long-error"]) {
                 currentMain.setAttribute(attribute, nextMain.getAttribute(attribute) || "");
             }
-            await waitForFields(currentMain);
-            if (requestId !== languageSwitchRequest) return;
-            mergeRetrievalResult(state);
-            restorePageState(currentMain, state);
+            if (state.focusedField) currentMain.querySelector(`#${state.focusedField}`)?.focus();
             pageMessages = readPageMessages();
 
             lang = page.documentElement.lang;
@@ -471,6 +490,8 @@
             renderedUrl = targetUrl.pathname + targetUrl.search + targetUrl.hash;
             bindPageActions();
         } catch (error) {
+            if (stagedMain) stagedMain.remove();
+            if (languageSwitchStage === stagedMain) languageSwitchStage = null;
             // Keep the current page and its in-memory data if loading fails; never
             // fall back to a navigation that drops it or lets a stale response win.
             if (requestId === languageSwitchRequest && !addHistory) {
