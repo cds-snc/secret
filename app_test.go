@@ -1154,6 +1154,81 @@ func TestCreateAppLanguageSwitchKeepsThePage(t *testing.T) {
 	}
 }
 
+func TestCreateAppLanguageSwitchKeepsTheSameView(t *testing.T) {
+	t.Parallel()
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+	tests := []struct {
+		language string
+		other    string
+		id       string
+	}{
+		{"en", "fr", "81b81595-3b05-4615-bf03-435c2d190866"},
+		{"fr", "en", "88120f36-9cad-43e0-b100-44251e04d29a"},
+	}
+
+	for _, tc := range tests {
+		path := "/" + tc.language + "/view/" + tc.id
+		resp, err := app.Test(httptest.NewRequest("GET", path, nil))
+		if err != nil {
+			t.Fatalf("GET %s returned an error: %v", path, err)
+		}
+		if resp.StatusCode != fiber.StatusOK {
+			t.Errorf("GET %s = %d, want %d", path, resp.StatusCode, fiber.StatusOK)
+		}
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("reading GET %s response: %v", path, err)
+		}
+		page := string(body)
+		if want := `lang-href="/` + tc.other + `/view/` + tc.id + `"`; !strings.Contains(page, want) {
+			t.Errorf("GET %s does not switch to the same view: missing %q", path, want)
+		}
+		if want := `const viewId = "` + tc.id + `";`; !strings.Contains(page, want) {
+			t.Errorf("GET %s does not retrieve the view identified by its URL: missing %q", path, want)
+		}
+	}
+}
+
+func TestCreateAppSecurityTxtProvidesBothLanguageVersions(t *testing.T) {
+	t.Parallel()
+
+	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
+	tests := []struct {
+		path      string
+		otherLink string
+		canonical string
+	}{
+		{"/.well-known/security.txt", "# French version: https://encrypted-message.cdssandbox.xyz/fr/.well-known/security.txt", "Canonical: https://encrypted-message.cdssandbox.xyz/.well-known/security.txt"},
+		{"/fr/.well-known/security.txt", "# Version anglaise : https://encrypted-message.cdssandbox.xyz/.well-known/security.txt", "Canonical: https://encrypted-message.cdssandbox.xyz/fr/.well-known/security.txt"},
+	}
+
+	for _, tc := range tests {
+		resp, err := app.Test(httptest.NewRequest("GET", tc.path, nil))
+		if err != nil {
+			t.Fatalf("GET %s returned an error: %v", tc.path, err)
+		}
+		if resp.StatusCode != fiber.StatusOK {
+			t.Errorf("GET %s = %d, want %d", tc.path, resp.StatusCode, fiber.StatusOK)
+		}
+		if got := resp.Header.Get("Content-Type"); !strings.HasPrefix(got, "text/plain") {
+			t.Errorf("GET %s Content-Type = %q, want text/plain", tc.path, got)
+		}
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("reading GET %s response: %v", tc.path, err)
+		}
+		for _, expected := range []string{tc.otherLink, tc.canonical, "Preferred-Languages: en, fr"} {
+			if !strings.Contains(string(body), expected) {
+				t.Errorf("GET %s does not contain %q", tc.path, expected)
+			}
+		}
+		if strings.Contains(string(body), "<html") {
+			t.Errorf("GET %s returned HTML instead of plain text", tc.path)
+		}
+	}
+}
+
 func TestCreateAppLanguageSwitchEscapesInvalidID(t *testing.T) {
 	t.Parallel()
 
