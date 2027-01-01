@@ -1340,16 +1340,12 @@ func TestReescapePath(t *testing.T) {
 	}
 }
 
-func TestCreateAppIndexConfirmsBeforeDiscardingSensitiveContent(t *testing.T) {
+func TestCreateAppRendersInMemoryLanguageSwitch(t *testing.T) {
 	t.Parallel()
 
 	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
 
-	for _, tc := range []struct{ lang, confirmation string }{
-		{"en", "Switching languages will discard the entered secret, password, and generated secret link. A one-time secret retrieval may still be in progress or may already have consumed the secret. Continue?"},
-		{"fr", "Changer de langue effacera le secret saisi, le mot de passe et le lien secret généré. La récupération d’un secret à usage unique peut être en cours ou avoir déjà consommé le secret. Voulez-vous continuer ?"},
-	} {
-		lang := tc.lang
+	for _, lang := range []string{"en", "fr"} {
 		resp, err := app.Test(httptest.NewRequest("GET", "/"+lang, nil))
 		if err != nil {
 			t.Fatalf("GET /%s returned an error: %v", lang, err)
@@ -1357,49 +1353,76 @@ func TestCreateAppIndexConfirmsBeforeDiscardingSensitiveContent(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		page := string(body)
 
-		// The create form is client-side only, so the page carries the lifetime
-		// choice to the other language and confirms before discarding sensitive data.
+		// The language switch fetches the other rendering in the same document and
+		// keeps every sensitive field in page memory rather than storage or the URL.
 		for _, want := range []string{
-			`const lang = "` + lang + `";`,
-			`sessionStorage.setItem(DRAFT_KEY`,
-			`sessionStorage.removeItem(DRAFT_KEY)`,
-			`draft.lang === lang`,
-			`setTimeout(discardDraft, DRAFT_MAX_AGE_MS)`,
-			`event.persisted`,
+			`let lang = "` + lang + `";`,
+			`signal: controller.signal`,
+			`new AbortController()`,
+			`response.status !== 400 && response.status !== 404`,
+			`event.preventDefault();`,
+			`renderLanguage(target);`,
+			`"secret", "optional_pass", "ttl", "link"`,
+			`if (field) values[id] = $(field).val();`,
+			`if (field) $(field).val(value);`,
+			`await waitForFields(currentMain);`,
+			`let retrievedSecret = "";`,
+			`let hasRetrievedSecret = false;`,
+			`let retrievedSecretNeedsPassword = false;`,
+			`let hasRevealedSecret = false;`,
+			`let revealedSecret = "";`,
+			`let retrievalStatus = "idle";`,
+			`retrievalStatus = "pending";`,
+			`retrievalStatus = "success";`,
+			`retrievalStatus = "error";`,
+			`if (hasRevealedSecret) values.secret = revealedSecret;`,
+			`retrievedSecret = state.retrievedSecret;`,
+			`retrievedSecretNeedsPassword = state.retrievedSecretNeedsPassword;`,
+			`hasRevealedSecret = state.hasRevealedSecret;`,
+			`revealedSecret = state.revealedSecret;`,
+			`const mergeRetrievalResult = (state) => {`,
+			`state.retrievalStatus !== "pending" || retrievalStatus === "pending"`,
+			`state.hasRetrievedSecret = hasRetrievedSecret;`,
+			`state.retrievedSecret = retrievedSecret;`,
+			`state.hidden["confirm-div"] = true;`,
+			`state.hidden["404-div"] = retrievalStatus !== "error";`,
+			`state.hidden["secret-div"] = retrievalStatus !== "success" || !hasRevealedSecret;`,
+			`state.hidden["decrypt-div"] = retrievalStatus !== "success" || !retrievedSecretNeedsPassword;`,
+			`if (hasRevealedSecret) state.values.secret = revealedSecret;`,
+			`mergeRetrievalResult(state);`,
+			`if (decrypt && retrievedSecretNeedsPassword && retrievedSecret) decrypt.classList.remove("d-none");`,
+			`if (hasRetrievedSecret) {`,
+			`const header = document.createElement("gcds-header");`,
+			`currentHeader.replaceWith(header);`,
+			`linkReadOnly: main.querySelector("#link")?.readOnly`,
+			`if (link && state.linkReadOnly !== undefined) link.readOnly = state.linkReadOnly;`,
+			`history.pushState(null, "", targetUrl.pathname + targetUrl.search + targetUrl.hash);`,
+			`window.addEventListener("popstate"`,
 			`event.ctrlKey`,
-			`$("#ttl").val()`,
-			`hasSensitiveData && !window.confirm(discardSensitiveDataMessage)`,
-			`hasRetrievedSecret ||`,
-			`secretRetrievalMayHaveConsumed ||`,
-			`secretRetrievalMayHaveConsumed = true;`,
-			`$("#secret").val() ||`,
-			`$("#optional_pass").val() ||`,
-			`$("#link").val()`,
-			tc.confirmation,
+			`headers: { Accept: "text/html" }`,
 		} {
 			if !strings.Contains(page, want) {
 				t.Errorf("GET /%s did not contain %q", lang, want)
 			}
 		}
-		retrieveStart := strings.Index(page, `const retrieveEncryption = (id) => {`)
-		pendingSet := strings.Index(page, `secretRetrievalMayHaveConsumed = true;`)
-		requestStart := -1
-		if retrieveStart >= 0 {
-			if ajaxStart := strings.Index(page[retrieveStart:], `$.ajax({`); ajaxStart >= 0 {
-				requestStart = retrieveStart + ajaxStart
-			}
+		if !strings.Contains(page, `retrievedSecret = data.body;`) {
+			t.Errorf("GET /%s does not retain a retrieved secret in page memory across a language render", lang)
 		}
-		if retrieveStart < 0 || pendingSet < retrieveStart || requestStart < 0 || pendingSet > requestStart {
-			t.Errorf("GET /%s does not mark one-time secret retrieval pending before sending the request", lang)
+		if got := strings.Count(page, `retrieveEncryption(viewId)`); got != 1 {
+			t.Errorf("GET /%s invokes one-time retrieval %d times, want exactly once", lang, got)
+		}
+		waitForFields := strings.Index(page, `await waitForFields(currentMain);`)
+		mergeResult := strings.Index(page, `mergeRetrievalResult(state);`)
+		restoreState := strings.Index(page, `restorePageState(currentMain, state);`)
+		if waitForFields < 0 || mergeResult <= waitForFields || restoreState <= mergeResult {
+			t.Errorf("GET /%s does not merge an in-flight retrieval result after field initialization and before restoring state", lang)
 		}
 
-		// Secret content and passwords must stay out of browser storage.
+		// Secret content and passwords must stay out of browser storage and URL state.
 		for _, unwanted := range []string{
 			`localStorage`,
-			`draft.secret`,
-			`draft.password`,
-			`secret: $(`,
-			`password: $(`,
+			`sessionStorage`,
+			`window.confirm(`,
 		} {
 			if strings.Contains(page, unwanted) {
 				t.Errorf("GET /%s unexpectedly contained %q", lang, unwanted)

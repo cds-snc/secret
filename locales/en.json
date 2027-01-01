@@ -48,6 +48,5 @@
     "The link is incomplete or damaged. Check that you copied the whole link, or ask the sender for a new one.": "The link is incomplete or damaged. Check that you copied the whole link, or ask the sender for a new one.",
     "Page not found": "Page not found",
     "This page does not exist. Check the address, or go to the home page to create a secret link.": "This page does not exist. Check the address, or go to the home page to create a secret link.",
-    "Go to the home page": "Go to the home page",
-    "Switching languages will discard the entered secret, password, and generated secret link. A one-time secret retrieval may still be in progress or may already have consumed the secret. Continue?": "Switching languages will discard the entered secret, password, and generated secret link. A one-time secret retrieval may still be in progress or may already have consumed the secret. Continue?"
+    "Go to the home page": "Go to the home page"
 }

@@ -26,7 +26,10 @@
     <gcds-header lang-href="/{{.OtherLang}}{{.LangSuffix}}" skip-to-href="#mc" lang="{{.Lang}}"></gcds-header>
 
     <div class="content-wrapper">
-        <main id="mc" class="container-xl mx-auto xl:px-0 sm:px-500 px-300 general-layout">
+        <main id="mc" class="container-xl mx-auto xl:px-0 sm:px-500 px-300 general-layout"
+            data-generate-error="{{t `Unable to create the secret link. Please try again.` .Lang }}"
+            data-encrypt-error="{{t `Unable to encrypt the secret. Please try again.` .Lang }}"
+            data-secret-too-long-error="{{t `The secret is too long after encryption. Please shorten it.` .Lang }}">
             <h1 class="mb-500 mt-400">{{t `Encrypted Message` .Lang}}</h1>
             {{embed}}
         </main>

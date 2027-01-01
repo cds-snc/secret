@@ -4,7 +4,7 @@
 
 <script language="javascript" type="text/javascript">
     const baseUrl = location.protocol + "//" + location.hostname;
-    const lang = "{{.Lang}}";
+    let lang = "{{.Lang}}";
     const viewId = "{{.ViewId}}";
     const requireAdditionalPassword = {{if .RequireAdditionalPassword}}true{{else}}false{{end}};
 
@@ -15,7 +15,10 @@
 
     let retrievedSecret = "";
     let hasRetrievedSecret = false;
-    let secretRetrievalMayHaveConsumed = false;
+    let retrievedSecretNeedsPassword = false;
+    let hasRevealedSecret = false;
+    let revealedSecret = "";
+    let retrievalStatus = "idle";
     const dateFormat = (ts) => {
         let a = new Date(ts * 1000);
         let year = a.getFullYear();
@@ -156,12 +159,22 @@
         $("#generate-btn").prop("disabled", false).removeClass("bg-opacity-20");
     };
 
+    const readPageMessages = () => {
+        const main = document.querySelector("#mc");
+        return {
+            generateError: main.dataset.generateError,
+            encryptError: main.dataset.encryptError,
+            secretTooLongError: main.dataset.secretTooLongError,
+        };
+    };
+    let pageMessages = readPageMessages();
+
     const hideGenerateError = () => {
         $("#generate-error").addClass("d-none").text("");
     };
 
     const retrieveEncryption = (id) => {
-        secretRetrievalMayHaveConsumed = true;
+        retrievalStatus = "pending";
         $.ajax({
             type: "POST",
             url: `/decrypt/${id}`,
@@ -169,20 +182,22 @@
             success: function (data) {
                 retrievedSecret = data.body;
                 hasRetrievedSecret = true;
+                retrievedSecretNeedsPassword = data.client_encrypted;
                 $("#confirm-div").addClass("d-none");
                 if (data.client_encrypted) {
                     $("#decrypt-div").removeClass("d-none");
                 } else {
+                    hasRevealedSecret = true;
+                    revealedSecret = data.body;
                     $("#secret").val(data.body);
                     $("#secret-div").removeClass("d-none");
                 }
+                retrievalStatus = "success";
             },
             error: function (xhr) {
-                if (xhr.status === 404) {
-                    secretRetrievalMayHaveConsumed = false;
-                }
                 $("#confirm-div").addClass("d-none");
                 $("#404-div").removeClass("d-none");
+                retrievalStatus = "error";
             }
         });
     }
@@ -203,7 +218,7 @@
                 $("#link-div").toggleClass("d-none");
             },
             error: function () {
-                showGenerateError("{{t `Unable to create the secret link. Please try again.` .Lang }}");
+                showGenerateError(pageMessages.generateError);
             },
         });
     };
@@ -215,174 +230,270 @@
         }
     }
 
-    $("#burn-btn").click(() => {
-        let id = $("#burn-btn").data("id")
-        $.ajax({
-            type: "DELETE",
-            url: `/delete/${id}`,
-            async: true,
-            success: function () {
-                window.location = `/${lang}`
-            },
-        });
-    })
+    const bindPageActions = () => {
+        $("#burn-btn").click(() => {
+            let id = $("#burn-btn").data("id")
+            $.ajax({
+                type: "DELETE",
+                url: `/delete/${id}`,
+                async: true,
+                success: function () {
+                    window.location = `/${lang}`
+                },
+            });
+        })
 
-    $("#decrypt-btn").click(async () => {
-        const password = $("#optional_pass").val();
-        $("#decrypt-error").addClass("d-none");
-        $("#decrypt-btn").prop("disabled", true).addClass("bg-opacity-20");
+        $("#decrypt-btn").click(async () => {
+            const password = $("#optional_pass").val();
+            $("#decrypt-error").addClass("d-none");
+            $("#decrypt-btn").prop("disabled", true).addClass("bg-opacity-20");
 
-        try {
-            const result = await decryptV2(retrievedSecret, password);
-            $("#secret").val(result);
-            retrievedSecret = "";
-            $("#decrypt-div").addClass("d-none");
-            $("#secret-div").removeClass("d-none");
-        } catch (error) {
-            $("#decrypt-error").removeClass("d-none");
-        } finally {
-            $("#decrypt-btn").prop("disabled", false).removeClass("bg-opacity-20");
-        }
-    })
+            try {
+                const result = await decryptV2(retrievedSecret, password);
+                hasRevealedSecret = true;
+                revealedSecret = result;
+                $("#secret").val(result);
+                retrievedSecret = "";
+                $("#decrypt-div").addClass("d-none");
+                $("#secret-div").removeClass("d-none");
+            } catch (error) {
+                $("#decrypt-error").removeClass("d-none");
+            } finally {
+                $("#decrypt-btn").prop("disabled", false).removeClass("bg-opacity-20");
+            }
+        })
 
-    $("#generate-btn").click(async () => {
-        hideGenerateError();
+        $("#generate-btn").click(async () => {
+            hideGenerateError();
 
-        const generateBtn = $("#generate-btn")
-        generateBtn.prop('disabled', true)
-        generateBtn.addClass("bg-opacity-20")
-        const password = $("#optional_pass").val() || "";
+            const generateBtn = $("#generate-btn")
+            generateBtn.prop('disabled', true)
+            generateBtn.addClass("bg-opacity-20")
+            const password = $("#optional_pass").val() || "";
 
-        if (requireAdditionalPassword && password == "") {
-            validateRequiredAdditionalPassword()
-            generateBtn.prop('disabled', false)
-            generateBtn.removeClass("bg-opacity-20")
-            return;
-        }
-
-        let ttl = parseInt($("#ttl").val());
-        ttl = Math.floor(Date.now() / 1000) + ttl;
-
-        $("#expires-in").text(dateFormat(ttl))
-
-        try {
-            const clientEncrypted = password !== "";
-            const secret = clientEncrypted
-                ? await encrypt($("#secret").val(), password)
-                : $("#secret").val();
-
-            if (new TextEncoder().encode(secret).length > MAX_SECRET_LENGTH) {
-                showGenerateError("{{t `The secret is too long after encryption. Please shorten it.` .Lang }}");
+            if (requireAdditionalPassword && password == "") {
+                validateRequiredAdditionalPassword()
+                generateBtn.prop('disabled', false)
+                generateBtn.removeClass("bg-opacity-20")
                 return;
             }
 
-            submitEncryption(secret, ttl, clientEncrypted);
-        } catch (error) {
-            showGenerateError("{{t `Unable to encrypt the secret. Please try again.` .Lang }}");
-        }
-    });
+            let ttl = parseInt($("#ttl").val());
+            ttl = Math.floor(Date.now() / 1000) + ttl;
 
-    $("#view-btn").click(() => {
-        $("#view-btn").prop('disabled', true)
-        $('#view-btn').addClass("bg-opacity-20")
-        retrieveEncryption(viewId)
-    })
+            $("#expires-in").text(dateFormat(ttl))
 
-    // Keep the lifetime choice when the person switches language. Secret text
-    // and passwords remain only in page memory; switching requires confirmation
-    // before discarding them. Only the lifetime is handed to the other language's
-    // page through sessionStorage (this tab only).
-    const DRAFT_KEY = "emc:language-switch-draft";
-    const DRAFT_MAX_AGE_MS = 60 * 1000;
-    const discardSensitiveDataMessage = "{{t `Switching languages will discard the entered secret, password, and generated secret link. A one-time secret retrieval may still be in progress or may already have consumed the secret. Continue?` .Lang }}";
+            try {
+                const clientEncrypted = password !== "";
+                const secret = clientEncrypted
+                    ? await encrypt($("#secret").val(), password)
+                    : $("#secret").val();
 
-    const otherLangCode = lang === "en" ? "fr" : "en";
+                if (new TextEncoder().encode(secret).length > MAX_SECRET_LENGTH) {
+                    showGenerateError(pageMessages.secretTooLongError);
+                    return;
+                }
 
-    const discardDraft = () => {
-        try {
-            sessionStorage.removeItem(DRAFT_KEY);
-        } catch (error) {
-            // Nothing stored that could be removed.
-        }
-    };
-
-    const saveDraft = () => {
-        try {
-            sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
-                lang: otherLangCode,
-                at: Date.now(),
-                ttl: $("#ttl").val() || "",
-            }));
-            // If the page is not left (cancelled navigation), do not keep the
-            // entry around: a page that is really left takes its timer with it.
-            setTimeout(discardDraft, DRAFT_MAX_AGE_MS);
-        } catch (error) {
-            // Storage can be unavailable (private mode, quota): switch without the draft.
-        }
-    };
-
-    const takeDraft = () => {
-        try {
-            const stored = sessionStorage.getItem(DRAFT_KEY);
-            sessionStorage.removeItem(DRAFT_KEY);
-            const draft = JSON.parse(stored);
-            if (draft && draft.lang === lang && Date.now() - draft.at < DRAFT_MAX_AGE_MS) {
-                return draft;
+                submitEncryption(secret, ttl, clientEncrypted);
+            } catch (error) {
+                showGenerateError(pageMessages.encryptError);
             }
-        } catch (error) {
-            // No usable draft.
-        }
-        return null;
+        });
+
+        $("#view-btn").click(() => {
+            $("#view-btn").prop('disabled', true)
+            $('#view-btn').addClass("bg-opacity-20")
+            retrieveEncryption(viewId)
+        })
     };
 
-    // The GCDS field draws its inner control after the page loads, so wait for it.
-    const restoreDraft = (draft, attemptsLeft = 100) => {
-        if ($("#ttl").length === 0) {
-            if (attemptsLeft > 0) {
-                setTimeout(() => restoreDraft(draft, attemptsLeft - 1), 50);
+    bindPageActions();
+
+    // Render the other language in place. Form values and view state stay only
+    // in this document's memory; they are never copied to storage or the URL.
+    const capturePageState = () => {
+        const main = document.querySelector("#mc");
+        const values = {};
+        for (const id of ["secret", "optional_pass", "ttl", "link"]) {
+            const field = main.querySelector(`#${id}`);
+            if (field) values[id] = $(field).val();
+        }
+        if (hasRevealedSecret) values.secret = revealedSecret;
+        const hidden = {};
+        const disabled = {};
+        for (const element of main.querySelectorAll("[id]")) {
+            hidden[element.id] = element.classList.contains("d-none");
+            if ("disabled" in element) disabled[element.id] = element.disabled;
+        }
+        return {
+            values,
+            hidden,
+            disabled,
+            expires: main.querySelector("#expires-in")?.textContent,
+            linkReadOnly: main.querySelector("#link")?.readOnly,
+            focusedField: main.contains(document.activeElement) ? document.activeElement.id : "",
+            hasRetrievedSecret,
+            retrievedSecret,
+            retrievedSecretNeedsPassword,
+            hasRevealedSecret,
+            revealedSecret,
+            retrievalStatus,
+            burnId: $("#burn-btn").data("id"),
+        };
+    };
+
+    const mergeRetrievalResult = (state) => {
+        if (state.retrievalStatus !== "pending" || retrievalStatus === "pending") return;
+
+        state.hasRetrievedSecret = hasRetrievedSecret;
+        state.retrievedSecret = retrievedSecret;
+        state.retrievedSecretNeedsPassword = retrievedSecretNeedsPassword;
+        state.hasRevealedSecret = hasRevealedSecret;
+        state.revealedSecret = revealedSecret;
+        state.retrievalStatus = retrievalStatus;
+        state.hidden["confirm-div"] = true;
+        state.hidden["404-div"] = retrievalStatus !== "error";
+        state.hidden["secret-div"] = retrievalStatus !== "success" || !hasRevealedSecret;
+        state.hidden["decrypt-div"] = retrievalStatus !== "success" || !retrievedSecretNeedsPassword;
+        if (hasRevealedSecret) state.values.secret = revealedSecret;
+    };
+
+    const restorePageState = (main, state) => {
+        for (const [id, value] of Object.entries(state.values)) {
+            const field = main.querySelector(`#${id}`);
+            if (field) $(field).val(value);
+        }
+        for (const [id, hidden] of Object.entries(state.hidden)) {
+            const element = main.querySelector(`[id="${id}"]`);
+            if (element) element.classList.toggle("d-none", hidden);
+        }
+        for (const [id, disabled] of Object.entries(state.disabled)) {
+            const element = main.querySelector(`[id="${id}"]`);
+            if (element && "disabled" in element) element.disabled = disabled;
+        }
+        if (state.expires !== undefined) {
+            const expires = main.querySelector("#expires-in");
+            if (expires) expires.textContent = state.expires;
+        }
+        const link = main.querySelector("#link");
+        if (link && state.linkReadOnly !== undefined) link.readOnly = state.linkReadOnly;
+        hasRetrievedSecret = state.hasRetrievedSecret;
+        retrievedSecret = state.retrievedSecret;
+        retrievedSecretNeedsPassword = state.retrievedSecretNeedsPassword;
+        hasRevealedSecret = state.hasRevealedSecret;
+        revealedSecret = state.revealedSecret;
+        if (hasRetrievedSecret) {
+            const confirmed = main.querySelector('[id="confirm-div"]');
+            const notFound = main.querySelector('[id="404-div"]');
+            const secret = main.querySelector('[id="secret-div"]');
+            const decrypt = main.querySelector('[id="decrypt-div"]');
+            if (confirmed) confirmed.classList.add("d-none");
+            if (notFound) notFound.classList.add("d-none");
+            if (secret && hasRevealedSecret) secret.classList.remove("d-none");
+            if (decrypt && retrievedSecretNeedsPassword && retrievedSecret) decrypt.classList.remove("d-none");
+        }
+        if (state.burnId !== undefined) $("#burn-btn").data("id", state.burnId);
+        if (state.focusedField) main.querySelector(`#${state.focusedField}`)?.focus();
+    };
+
+    const waitForFields = async (main, attemptsLeft = 100) => {
+        const fields = Array.from(main.querySelectorAll("gcds-textarea, gcds-input, gcds-select"));
+        const ready = fields.every((field) =>
+            field.shadowRoot && field.shadowRoot.querySelector("input, textarea, select")
+        );
+        if (ready || attemptsLeft === 0) return;
+        await new Promise(resolve => setTimeout(resolve, 25));
+        return waitForFields(main, attemptsLeft - 1);
+    };
+
+    let renderedUrl = window.location.pathname + window.location.search + window.location.hash;
+    let languageSwitchRequest = 0;
+    let languageSwitchController = null;
+    const renderLanguage = async (target, addHistory = true) => {
+        const targetUrl = new URL(target, window.location.href);
+        if (targetUrl.origin !== window.location.origin) return;
+        if (!targetUrl.hash) targetUrl.hash = window.location.hash;
+        const requestId = ++languageSwitchRequest;
+        if (languageSwitchController) languageSwitchController.abort();
+        const controller = new AbortController();
+        languageSwitchController = controller;
+        try {
+            const response = await fetch(targetUrl.href, { headers: { Accept: "text/html" }, signal: controller.signal });
+            if (requestId !== languageSwitchRequest) return;
+            if (!response.ok && response.status !== 400 && response.status !== 404) {
+                throw new Error("Unable to load the other language");
             }
-            return;
-        }
-        if (draft.ttl) {
-            $("#ttl").val(draft.ttl);
+            const page = new DOMParser().parseFromString(await response.text(), "text/html");
+            if (requestId !== languageSwitchRequest) return;
+            const nextMain = page.querySelector("#mc");
+            const currentMain = document.querySelector("#mc");
+            if (!nextMain || !currentMain || !["en", "fr"].includes(page.documentElement.lang)) {
+                if (!addHistory) history.replaceState(null, "", renderedUrl);
+                return;
+            }
+
+            const state = capturePageState();
+            const currentHeader = document.querySelector("gcds-header");
+            const currentFooter = document.querySelector("gcds-footer");
+            const nextHeader = page.querySelector("gcds-header");
+            const nextFooter = page.querySelector("gcds-footer");
+            currentMain.replaceChildren(...Array.from(nextMain.childNodes, node => document.importNode(node, true)));
+            for (const attribute of ["data-generate-error", "data-encrypt-error", "data-secret-too-long-error"]) {
+                currentMain.setAttribute(attribute, nextMain.getAttribute(attribute) || "");
+            }
+            await waitForFields(currentMain);
+            if (requestId !== languageSwitchRequest) return;
+            mergeRetrievalResult(state);
+            restorePageState(currentMain, state);
+            pageMessages = readPageMessages();
+
+            lang = page.documentElement.lang;
+            document.documentElement.lang = lang;
+            document.title = page.title;
+            if (currentHeader && nextHeader) {
+                const header = document.createElement("gcds-header");
+                for (const attribute of nextHeader.attributes) {
+                    header.setAttribute(attribute.name, attribute.value);
+                }
+                currentHeader.replaceWith(header);
+            }
+            if (currentFooter && nextFooter) {
+                const footer = document.createElement("gcds-footer");
+                for (const attribute of nextFooter.attributes) {
+                    footer.setAttribute(attribute.name, attribute.value);
+                }
+                currentFooter.replaceWith(footer);
+            }
+
+            if (addHistory) {
+                history.pushState(null, "", targetUrl.pathname + targetUrl.search + targetUrl.hash);
+            }
+            renderedUrl = targetUrl.pathname + targetUrl.search + targetUrl.hash;
+            bindPageActions();
+        } catch (error) {
+            // Keep the current page and its in-memory data if loading fails; never
+            // fall back to a navigation that drops it or lets a stale response win.
+            if (requestId === languageSwitchRequest && !addHistory) {
+                history.replaceState(null, "", renderedUrl);
+            }
+        } finally {
+            if (requestId === languageSwitchRequest) languageSwitchController = null;
         }
     };
-
-    if ($("#generate-btn").length) {
-        const draft = takeDraft();
-        if (draft) {
-            restoreDraft(draft);
-        }
-    }
 
     // The language link is drawn inside gcds-header, so find it in the click's path.
     document.addEventListener("click", (event) => {
         const header = document.querySelector("gcds-header");
         const target = header && header.getAttribute("lang-href");
         const link = event.composedPath().find((node) => node.tagName === "A" && node.getAttribute("href") === target);
-        // A modified click (new tab or window) leaves this page open.
+        // A modified click (new tab or window) keeps its normal browser behavior.
         if (link && !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) {
-            const hasSensitiveData = Boolean(
-                hasRetrievedSecret ||
-                secretRetrievalMayHaveConsumed ||
-                $("#secret").val() ||
-                $("#optional_pass").val() ||
-                $("#link").val()
-            );
-            if (hasSensitiveData && !window.confirm(discardSensitiveDataMessage)) {
-                event.preventDefault();
-                return;
-            }
-            if ($("#generate-btn").length) {
-                saveDraft();
-            }
+            event.preventDefault();
+            renderLanguage(target);
         }
     }, true);
 
-    // Coming back to this page from the history cache: the switch did not finish.
-    window.addEventListener("pageshow", (event) => {
-        if (event.persisted) {
-            discardDraft();
-        }
+    window.addEventListener("popstate", () => {
+        renderLanguage(window.location.href, false);
     });
 </script>
