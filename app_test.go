@@ -93,6 +93,9 @@ func TestCreateAppGetHome(t *testing.T) {
 	if resp.StatusCode != fiber.StatusOK {
 		t.Errorf("CreateApp() GET / = %v, want %v", resp.StatusCode, fiber.StatusOK)
 	}
+	if got := resp.Header.Get("Cache-Control"); got != "no-store, max-age=0" {
+		t.Errorf("Cache-Control = %q, want %q", got, "no-store, max-age=0")
+	}
 
 	body, _ := io.ReadAll(resp.Body)
 
@@ -494,6 +497,9 @@ func TestCreateAppGetViewWithValidUUID(t *testing.T) {
 
 	if resp.StatusCode != fiber.StatusOK {
 		t.Errorf("CreateApp() GET /en/view/00000000-0000-0000-0000-000000000000 = %v, want %v", resp.StatusCode, fiber.StatusOK)
+	}
+	if got := resp.Header.Get("Cache-Control"); got != "no-store, max-age=0" {
+		t.Errorf("Cache-Control = %q, want %q", got, "no-store, max-age=0")
 	}
 
 	body, _ := io.ReadAll(resp.Body)
@@ -1117,10 +1123,15 @@ func TestCreateAppLanguageSwitchKeepsThePage(t *testing.T) {
 		want   string
 	}{
 		{"/", fiber.StatusOK, `lang-href="/fr"`},
+		{"/?campaign=secret-link&source=home", fiber.StatusOK, `lang-href="/fr?campaign=secret-link&amp;source=home"`},
+		{"/index.html?campaign=secret-link", fiber.StatusOK, `lang-href="/fr?campaign=secret-link"`},
 		{"/en", fiber.StatusOK, `lang-href="/fr"`},
 		{"/fr", fiber.StatusOK, `lang-href="/en"`},
 		{"/en/view/" + id, fiber.StatusOK, `lang-href="/fr/view/` + id + `"`},
+		{"/en/view/" + id + "?source=email&campaign=secret-link", fiber.StatusOK, `lang-href="/fr/view/` + id + `?source=email&amp;campaign=secret-link"`},
+		{"/fr/view/abc?source=email", fiber.StatusBadRequest, `lang-href="/en/view/abc?source=email"`},
 		{"/fr/view/" + id, fiber.StatusOK, `lang-href="/en/view/` + id + `"`},
+		{"/en/view/%25zz?campaign=secret-link", fiber.StatusBadRequest, `lang-href="/fr/view/%25zz?campaign=secret-link"`},
 		{"/fr/view/abc", fiber.StatusBadRequest, `lang-href="/en/view/abc"`},
 		{"/en/view/abc", fiber.StatusBadRequest, `lang-href="/fr/view/abc"`},
 	}
@@ -1132,6 +1143,9 @@ func TestCreateAppLanguageSwitchKeepsThePage(t *testing.T) {
 		}
 		if resp.StatusCode != tc.status {
 			t.Errorf("GET %s = %v, want %v", tc.path, resp.StatusCode, tc.status)
+		}
+		if got := resp.Header.Get("Cache-Control"); got != "no-store, max-age=0" {
+			t.Errorf("GET %s Cache-Control = %q, want %q", tc.path, got, "no-store, max-age=0")
 		}
 		body, _ := io.ReadAll(resp.Body)
 		if !strings.Contains(string(body), tc.want) {
@@ -1246,8 +1260,9 @@ func TestCreateAppNotFoundLanguageSwitchEscapesPathAndKeepsQuery(t *testing.T) {
 		{"/nope?q=a%20b&q=c+d&flag", `lang-href="/fr/nope?q=a&#43;b&amp;q=c&#43;d&amp;flag"`},
 		{"/en/nope?a=%22%3E%3Cscript%3Ealert(1)%3C/script%3E", `lang-href="/fr/nope?a=%22%3E%3Cscript%3Ealert%281%29%3C%2Fscript%3E"`},
 		{"/en/nope?a=%0d%0aSet-Cookie:x", `lang-href="/fr/nope?a=%0D%0ASet-Cookie%3Ax"`},
-		{"/en/nope?a=%zz", `lang-href="/fr/nope"`},
-		{"/en/nope?a=" + strings.Repeat("b", maxSwitchQueryLength), `lang-href="/fr/nope"`},
+		{"/en/nope?a=%25zz", `lang-href="/fr/nope?a=%25zz"`},
+		{"/en/nope?a=" + strings.Repeat("b", 3000), `lang-href="/fr/nope?a=` + strings.Repeat("b", 3000) + `"`},
+		{"/en/bad%25zz/path", `lang-href="/fr/bad%25zz/path"`},
 		{"/en/a%2Fb/c", `lang-href="/fr/a%2Fb/c"`},
 		{"//evil.example/x", `lang-href="/fr//evil.example/x"`},
 	}
@@ -1289,9 +1304,12 @@ func TestReescapeQuery(t *testing.T) {
 		{"flag", "?flag"},
 		{"a=b%20c", "?a=b+c"},
 		{"a=%26b%3Dc", "?a=%26b%3Dc"},
-		{"a=%zz", ""},
-		{"%zz=1", ""},
-		{strings.Repeat("a", maxSwitchQueryLength+1), ""},
+		{"a=%25zz", "?a=%25zz"},
+		{"%25zz=1", "?%25zz=1"},
+		{strings.Repeat("a", 3000), "?" + strings.Repeat("a", 3000)},
+		{"a=%zz", "?a=%25zz"},
+		{"bad%", "?bad%25"},
+		{"a=%zz&b=1", "?a=%25zz&b=1"},
 	}
 	for _, tc := range tests {
 		if got := reescapeQuery([]byte(tc.in)); got != tc.want {
@@ -1309,7 +1327,11 @@ func TestReescapePath(t *testing.T) {
 		{"/a%20b", "/a%20b"},
 		{"/a%2Fb", "/a%2Fb"},
 		{"/caf%C3%A9", "/caf%C3%A9"},
-		{"/bad%zz", ""},
+		{"/bad%25zz", "/bad%25zz"},
+		{"/bad%25zz%20path", "/bad%25zz%20path"},
+		{"/bad%zz", "/bad%25zz"},
+		{"/bad%zz%20path", "/bad%25zz%20path"},
+		{"/bad%zz/valid%2Fsegment", "/bad%25zz/valid%2Fsegment"},
 	}
 	for _, tc := range tests {
 		if got := reescapePath(tc.in); got != tc.want {
@@ -1318,12 +1340,16 @@ func TestReescapePath(t *testing.T) {
 	}
 }
 
-func TestCreateAppIndexKeepsOnlyLifetimeAcrossLanguageSwitch(t *testing.T) {
+func TestCreateAppIndexConfirmsBeforeDiscardingSensitiveContent(t *testing.T) {
 	t.Parallel()
 
 	app := CreateApp(&encryption.NullEncryption{}, &storage.NullBackend{})
 
-	for _, lang := range []string{"en", "fr"} {
+	for _, tc := range []struct{ lang, confirmation string }{
+		{"en", "Switching languages will discard the entered secret, password, and generated secret link. A one-time secret retrieval may still be in progress or may already have consumed the secret. Continue?"},
+		{"fr", "Changer de langue effacera le secret saisi, le mot de passe et le lien secret généré. La récupération d’un secret à usage unique peut être en cours ou avoir déjà consommé le secret. Voulez-vous continuer ?"},
+	} {
+		lang := tc.lang
 		resp, err := app.Test(httptest.NewRequest("GET", "/"+lang, nil))
 		if err != nil {
 			t.Fatalf("GET /%s returned an error: %v", lang, err)
@@ -1331,8 +1357,8 @@ func TestCreateAppIndexKeepsOnlyLifetimeAcrossLanguageSwitch(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		page := string(body)
 
-		// The create form is client-side only, so the page must carry the
-		// script that hands the lifetime choice to the other language's page.
+		// The create form is client-side only, so the page carries the lifetime
+		// choice to the other language and confirms before discarding sensitive data.
 		for _, want := range []string{
 			`const lang = "` + lang + `";`,
 			`sessionStorage.setItem(DRAFT_KEY`,
@@ -1342,13 +1368,32 @@ func TestCreateAppIndexKeepsOnlyLifetimeAcrossLanguageSwitch(t *testing.T) {
 			`event.persisted`,
 			`event.ctrlKey`,
 			`$("#ttl").val()`,
+			`hasSensitiveData && !window.confirm(discardSensitiveDataMessage)`,
+			`hasRetrievedSecret ||`,
+			`secretRetrievalMayHaveConsumed ||`,
+			`secretRetrievalMayHaveConsumed = true;`,
+			`$("#secret").val() ||`,
+			`$("#optional_pass").val() ||`,
+			`$("#link").val()`,
+			tc.confirmation,
 		} {
 			if !strings.Contains(page, want) {
 				t.Errorf("GET /%s did not contain %q", lang, want)
 			}
 		}
+		retrieveStart := strings.Index(page, `const retrieveEncryption = (id) => {`)
+		pendingSet := strings.Index(page, `secretRetrievalMayHaveConsumed = true;`)
+		requestStart := -1
+		if retrieveStart >= 0 {
+			if ajaxStart := strings.Index(page[retrieveStart:], `$.ajax({`); ajaxStart >= 0 {
+				requestStart = retrieveStart + ajaxStart
+			}
+		}
+		if retrieveStart < 0 || pendingSet < retrieveStart || requestStart < 0 || pendingSet > requestStart {
+			t.Errorf("GET /%s does not mark one-time secret retrieval pending before sending the request", lang)
+		}
 
-		// The secret and the additional password must never reach browser storage.
+		// Secret content and passwords must stay out of browser storage.
 		for _, unwanted := range []string{
 			`localStorage`,
 			`draft.secret`,

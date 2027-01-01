@@ -14,6 +14,8 @@
     const ENVELOPE_AAD = new TextEncoder().encode("encrypted-message:v2");
 
     let retrievedSecret = "";
+    let hasRetrievedSecret = false;
+    let secretRetrievalMayHaveConsumed = false;
     const dateFormat = (ts) => {
         let a = new Date(ts * 1000);
         let year = a.getFullYear();
@@ -159,12 +161,14 @@
     };
 
     const retrieveEncryption = (id) => {
+        secretRetrievalMayHaveConsumed = true;
         $.ajax({
             type: "POST",
             url: `/decrypt/${id}`,
             async: true,
             success: function (data) {
                 retrievedSecret = data.body;
+                hasRetrievedSecret = true;
                 $("#confirm-div").addClass("d-none");
                 if (data.client_encrypted) {
                     $("#decrypt-div").removeClass("d-none");
@@ -173,7 +177,10 @@
                     $("#secret-div").removeClass("d-none");
                 }
             },
-            error: function () {
+            error: function (xhr) {
+                if (xhr.status === 404) {
+                    secretRetrievalMayHaveConsumed = false;
+                }
                 $("#confirm-div").addClass("d-none");
                 $("#404-div").removeClass("d-none");
             }
@@ -281,14 +288,13 @@
         retrieveEncryption(viewId)
     })
 
-    // Keep the lifetime choice when the person switches language. The secret and
-    // the additional password are never written to browser storage: they are
-    // lost on a switch. Only the lifetime is handed to the other language's page
-    // through sessionStorage (this tab only). It is stored only when the switch
-    // link is clicked, read once by the next page, and removed after
-    // DRAFT_MAX_AGE_MS if the page is not left.
+    // Keep the lifetime choice when the person switches language. Secret text
+    // and passwords remain only in page memory; switching requires confirmation
+    // before discarding them. Only the lifetime is handed to the other language's
+    // page through sessionStorage (this tab only).
     const DRAFT_KEY = "emc:language-switch-draft";
     const DRAFT_MAX_AGE_MS = 60 * 1000;
+    const discardSensitiveDataMessage = "{{t `Switching languages will discard the entered secret, password, and generated secret link. A one-time secret retrieval may still be in progress or may already have consumed the secret. Continue?` .Lang }}";
 
     const otherLangCode = lang === "en" ? "fr" : "en";
 
@@ -347,23 +353,36 @@
         if (draft) {
             restoreDraft(draft);
         }
+    }
 
-        // The language link is drawn inside gcds-header, so find it in the click's path.
-        document.addEventListener("click", (event) => {
-            const header = document.querySelector("gcds-header");
-            const target = header && header.getAttribute("lang-href");
-            const link = event.composedPath().find((node) => node.tagName === "A" && node.getAttribute("href") === target);
-            // A modified click (new tab or window) leaves this page open.
-            if (link && !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) {
+    // The language link is drawn inside gcds-header, so find it in the click's path.
+    document.addEventListener("click", (event) => {
+        const header = document.querySelector("gcds-header");
+        const target = header && header.getAttribute("lang-href");
+        const link = event.composedPath().find((node) => node.tagName === "A" && node.getAttribute("href") === target);
+        // A modified click (new tab or window) leaves this page open.
+        if (link && !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) {
+            const hasSensitiveData = Boolean(
+                hasRetrievedSecret ||
+                secretRetrievalMayHaveConsumed ||
+                $("#secret").val() ||
+                $("#optional_pass").val() ||
+                $("#link").val()
+            );
+            if (hasSensitiveData && !window.confirm(discardSensitiveDataMessage)) {
+                event.preventDefault();
+                return;
+            }
+            if ($("#generate-btn").length) {
                 saveDraft();
             }
-        }, true);
+        }
+    }, true);
 
-        // Coming back to this page from the history cache: the switch did not finish.
-        window.addEventListener("pageshow", (event) => {
-            if (event.persisted) {
-                discardDraft();
-            }
-        });
-    }
+    // Coming back to this page from the history cache: the switch did not finish.
+    window.addEventListener("pageshow", (event) => {
+        if (event.persisted) {
+            discardDraft();
+        }
+    });
 </script>

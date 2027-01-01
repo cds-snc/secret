@@ -48,5 +48,6 @@
     "The link is incomplete or damaged. Check that you copied the whole link, or ask the sender for a new one.": "Le lien est incomplet ou endommagé. Vérifiez que vous avez copié le lien en entier ou demandez-en un nouveau à l'expéditeur.",
     "Page not found": "Page introuvable",
     "This page does not exist. Check the address, or go to the home page to create a secret link.": "Cette page n'existe pas. Vérifiez l'adresse ou allez à la page d'accueil pour créer un lien secret.",
-    "Go to the home page": "Aller à la page d'accueil"
+    "Go to the home page": "Aller à la page d'accueil",
+    "Switching languages will discard the entered secret, password, and generated secret link. A one-time secret retrieval may still be in progress or may already have consumed the secret. Continue?": "Changer de langue effacera le secret saisi, le mot de passe et le lien secret généré. La récupération d’un secret à usage unique peut être en cours ou avoir déjà consommé le secret. Voulez-vous continuer ?"
 }
