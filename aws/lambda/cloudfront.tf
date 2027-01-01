@@ -39,7 +39,7 @@ resource "aws_cloudfront_distribution" "api" {
     viewer_protocol_policy     = "redirect-to-https"
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security_headers_api.id
 
-    min_ttl     = 1
+    min_ttl     = 0
     default_ttl = 86400    # 24 hours
     max_ttl     = 31536000 # 365 days
     compress    = true

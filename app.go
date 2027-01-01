@@ -77,10 +77,11 @@ func CreateAppWithConfig(encryptionBackend encryption.EncryptionBackend, storage
 	}
 
 	renderIndex := func(c *fiber.Ctx, lang string) error {
+		c.Set(fiber.HeaderCacheControl, "no-store, max-age=0")
 		return c.Render("index", fiber.Map{
 			"Lang":                      lang,
 			"OtherLang":                 getOtherLanguage(lang),
-			"LangSuffix":                "",
+			"LangSuffix":                reescapeQuery(c.Context().URI().QueryString()),
 			"RequireAdditionalPassword": config.RequireAdditionalPassword,
 		}, "base")
 	}
@@ -126,24 +127,26 @@ Preferred-Languages: en, fr`
 		id, err := uuid.Parse(c.Params("id"))
 		if err != nil {
 			log.Warn(err)
+			c.Set(fiber.HeaderCacheControl, "no-store, max-age=0")
 			if !isSupportedLanguage(lang) {
 				lang = "en"
 			}
 			return c.Status(fiber.StatusBadRequest).Render("error", fiber.Map{
 				"Lang":       lang,
 				"OtherLang":  getOtherLanguage(lang),
-				"LangSuffix": invalidViewSuffix(c.Params("id")),
+				"LangSuffix": invalidViewSuffix(c.Params("id")) + reescapeQuery(c.Context().URI().QueryString()),
 			}, "base")
 		}
 
 		if !isSupportedLanguage(lang) {
 			return c.Next()
 		}
+		c.Set(fiber.HeaderCacheControl, "no-store, max-age=0")
 
 		return c.Render("view", fiber.Map{
 			"Lang":                      lang,
 			"OtherLang":                 getOtherLanguage(lang),
-			"LangSuffix":                "/view/" + id.String(),
+			"LangSuffix":                "/view/" + id.String() + reescapeQuery(c.Context().URI().QueryString()),
 			"ViewId":                    id,
 			"RequireAdditionalPassword": config.RequireAdditionalPassword,
 		}, "base")
@@ -374,21 +377,17 @@ func isClientEncryptionEnvelope(body string) bool {
 // language shows the same error. Fiber hands back the raw path segment, so it
 // is decoded and re-encoded to make a well-formed path segment.
 func invalidViewSuffix(rawID string) string {
-	id, err := url.PathUnescape(rawID)
-	if err != nil {
-		return ""
-	}
-	return "/view/" + url.PathEscape(id)
+	return reescapePath("/view/" + rawID)
 }
 
 // reescapePath makes a well-formed path from the raw request path, segment by
 // segment so an encoded "/" stays inside its segment. Fiber hands back the raw
-// path, so every segment is decoded and encoded again. A path that cannot be
-// decoded is left out: the switch then leads to the other language's home page.
+// path, so every segment is decoded and encoded again. An invalid escape is
+// treated as a literal percent sign so malformed paths remain represented.
 func reescapePath(rawPath string) string {
 	segments := strings.Split(rawPath, "/")
 	for i, segment := range segments {
-		decoded, err := url.PathUnescape(segment)
+		decoded, err := url.PathUnescape(escapeInvalidPercentEscapes(segment))
 		if err != nil {
 			return ""
 		}
@@ -397,28 +396,52 @@ func reescapePath(rawPath string) string {
 	return strings.Join(segments, "/")
 }
 
-// maxSwitchQueryLength bounds the raw query kept in the language switch.
-const maxSwitchQueryLength = 2048
+// escapeInvalidPercentEscapes converts literal or malformed percent signs to
+// %25 while leaving valid escapes for the URL decoder. This retains malformed
+// address text without losing valid escapes in the same path or query value.
+func escapeInvalidPercentEscapes(raw string) string {
+	var escaped strings.Builder
+	escaped.Grow(len(raw))
+	for i := 0; i < len(raw); {
+		if raw[i] != '%' {
+			escaped.WriteByte(raw[i])
+			i++
+			continue
+		}
+		if i+2 < len(raw) && isHexDigit(raw[i+1]) && isHexDigit(raw[i+2]) {
+			escaped.WriteString(raw[i : i+3])
+			i += 3
+			continue
+		}
+		escaped.WriteString("%25")
+		i++
+	}
+	return escaped.String()
+}
+
+func isHexDigit(value byte) bool {
+	return value >= '0' && value <= '9' || value >= 'a' && value <= 'f' || value >= 'A' && value <= 'F'
+}
 
 // reescapeQuery makes a well-formed query string from the raw one, keeping the
 // order and repeated names. Each name and value is decoded and encoded again,
-// so control characters, quotes and markup cannot reach the page unescaped. A
-// query that is too long or cannot be decoded is left out: the switch then
-// keeps the path only.
+// so control characters, quotes and markup cannot reach the page unescaped.
+// Invalid escapes are treated as literal text; no query length limit silently
+// drops address state from the language switch.
 func reescapeQuery(rawQuery []byte) string {
-	if len(rawQuery) == 0 || len(rawQuery) > maxSwitchQueryLength {
+	if len(rawQuery) == 0 {
 		return ""
 	}
 	pairs := strings.Split(string(rawQuery), "&")
 	for i, pair := range pairs {
 		name, value, hasValue := strings.Cut(pair, "=")
-		decodedName, err := url.QueryUnescape(name)
+		decodedName, err := url.QueryUnescape(escapeInvalidPercentEscapes(name))
 		if err != nil {
 			return ""
 		}
 		pairs[i] = url.QueryEscape(decodedName)
 		if hasValue {
-			decodedValue, err := url.QueryUnescape(value)
+			decodedValue, err := url.QueryUnescape(escapeInvalidPercentEscapes(value))
 			if err != nil {
 				return ""
 			}
